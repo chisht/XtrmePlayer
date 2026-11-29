@@ -29,15 +29,68 @@ Install JDK 21 and Android SDK 35, then:
 
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions also runs unit tests and uploads a debug APK on every push and pull request. A debug APK is signed with Android's development key and can be installed after enabling installation from unknown sources.
 
-## Use
+## Download and install the test APK
 
-1. Open **XtrmePlayer** and enter the provider base URL (for example `http://host:port`), username, and password.
-2. Leave the User-Agent at its TiviMate-compatible default unless your provider requires another value.
-3. Wait for the initial catalogue and EPG download. Large XMLTV guides can take several minutes.
-4. Use **Live TV**, **TV Guide**, **Movies**, or **Series**. Hold Select/OK on a live channel to add or remove a favourite.
-5. During live playback, use Up/Down or Channel Up/Down to zap. Back leaves playback.
+1. Open the repository's **Actions** tab and select a successful **Android CI** run for this branch or pull request.
+2. Scroll to **Artifacts**, download **XtrmePlayer-debug**, and extract the ZIP. It contains `app-debug.apk`.
+   GitHub requires you to be signed in to download Actions artifacts.
+3. Copy the APK to your Android TV/device using one of these methods:
+   - **USB:** copy it to a USB drive, connect the drive, and open the APK with the TV's file manager.
+   - **Send Files to TV:** install that app on both devices, send the APK to the TV, then open it there.
+   - **Downloader/browser:** transfer the APK to your device and open the downloaded file from its file manager.
+   - **ADB over the network:** enable Developer options and ADB/network debugging on the TV, then run the commands below from a computer on the same network.
 
-No provider credentials are needed to compile or run the tests. Do not commit credentials or share logs/backups containing account URLs.
+   ```sh
+   adb connect TV_IP_ADDRESS:5555
+   adb install -r app-debug.apk
+   ```
+
+   Use the IP address and port shown by your device's debugging settings. Newer Android versions can display a separate wireless-debugging port; use that port instead of `5555` when shown.
+4. If Android blocks installation, open **Settings → Apps → Special app access → Install unknown apps** (the wording varies by manufacturer), select your file manager/browser/ADB installer, and allow installation temporarily.
+5. Open **XtrmePlayer** from the TV launcher or app list.
+
+**Do not factory-reset or disable your normal security protections.** Turn off unknown-app installation and network ADB again when you have finished. This debug build uses Android's development signing key; it is for testing, not a Play Store release.
+
+## Set up your provider
+
+1. Enter the provider base URL (for example `http://host:port`), username, and password. A full M3U playlist URL is not required; the app removes `/get.php`, `/player_api.php`, and `/xmltv.php` if pasted.
+2. Leave the User-Agent at its TiviMate-compatible default: `TiviMate/5.3.3 (Android 12)`. Change it only if your provider requires another value.
+3. Select **Save & connect**. Login is checked immediately, then the catalogue and EPG download starts.
+4. Keep the app open during the first download. A large catalogue or XMLTV guide can take several minutes. Return to **Live TV** after it finishes and press **Refresh** if the lists have not updated.
+5. If Android 13 or newer asks for notification permission, allow it to see download progress. Notifications are not required for scheduled updates, but they make progress and failures easier to observe.
+
+The account is stored privately on the device. No provider credentials are needed to compile or run the tests. Do not commit credentials or share unredacted logs containing account URLs.
+
+## On-device test checklist
+
+Record your device model, Android version, app version, and result for each item.
+
+1. **Login:** valid details connect successfully. Also check that a wrong password produces a readable error instead of a crash.
+2. **Live catalogue:** channel groups and channels appear after the initial sync. Scroll through a large group and switch groups using the remote.
+3. **Playback:** open several channels with different video formats. Check picture, sound, lip sync, buffering, and recovery after briefly disconnecting the network.
+4. **Zapping:** while watching, use Up/Down and, if available, Channel Up/Down. Confirm the previous player closes before the next channel starts. Back must stop playback and release the provider connection.
+5. **Favourites:** hold Select/OK on a live channel, open **Favourites**, and confirm it appears. Hold Select/OK again to remove it.
+6. **TV Guide:** open **TV Guide**, confirm programme names/times match the provider, scroll horizontally and vertically, and select a current programme to play it. Check a provider with a large EPG if possible.
+7. **Movies:** open **Movies**, switch categories, play a movie, seek forward/back, and leave playback cleanly.
+8. **Series:** open **Series**, select a show, load its episodes, and play episodes from more than one season.
+9. **Remote navigation:** repeat the main steps without a mouse/touchscreen. Every button, tab, category, channel, poster, and episode must be reachable with visible focus.
+10. **Background EPG update:** note the current EPG and the **Updated** time, then leave the app. Scheduled updates run about every 12 hours when a network is available, not at an exact minute. To avoid waiting, return later and compare the EPG/updated time; alternatively use **Refresh** for an immediate foreground test.
+11. **Restart/reboot:** close and reopen the app, then reboot the device. Confirm login, favourites, catalogue, and EPG remain available and scheduled updates still work.
+12. **Battery policies:** if updates stop while the app is closed, check the manufacturer's battery optimization/background-app settings. Do not globally disable battery protections unless you understand the effect.
+
+## Reporting a test problem
+
+Open a GitHub issue or reply on the pull request with:
+
+- Device/model, Android version, and app version (`0.1.0` for this build)
+- The exact test step and what you expected versus what happened
+- Whether the problem occurs on every channel/movie or only particular streams
+- Approximate catalogue/EPG size if the problem concerns loading or performance
+- A short screenshot or screen recording for navigation/layout issues
+
+For a log, reproduce the problem once, then collect only the relevant app logs. Replace the server hostname, username, password, stream URLs, IP addresses, and account identifiers before sharing. **Never post provider credentials or an unredacted `adb bugreport`.** A full bugreport can contain unrelated private information.
+
+No emulator is required for the supplied APK; real-device testing is the important remaining validation.
 
 ## Testing and limitations
 
