@@ -1,0 +1,11 @@
+<resources>
+    <color name="background">#0B1018</color>
+    <color name="surface">#151E2A</color>
+    <color name="surface_focus">#26394D</color>
+    <color name="accent">#27B3FF</color>
+    <color name="accent_dark">#087CAE</color>
+    <color name="text_primary">#F5F8FC</color>
+    <color name="text_secondary">#9CAEC0</color>
+    <color name="programme">#1C2B3B</color>
+    <color name="current_programme">#124C68</color>
+</resources>

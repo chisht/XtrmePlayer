@@ -1,0 +1,67 @@
+package app.xtrmeplayer.net
+
+import app.xtrmeplayer.data.Credentials
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class XtreamClientTest {
+    private lateinit var server: MockWebServer
+    private lateinit var client: XtreamClient
+    private val credentials = Credentials("", "user name", "p@ss/word", "TiviMate/Test")
+
+    @Before fun setUp() {
+        server = MockWebServer(); server.start()
+        client = XtreamClient(credentials.copy(server = server.url("/").toString()), OkHttpClient())
+    }
+    @After fun tearDown() = server.shutdown()
+
+    @Test fun loginAndCatalogueUseTiviMateAgent() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"user_info":{"auth":1,"status":"Active"}}"""))
+        client.account()
+        val login = server.takeRequest()
+        assertEquals("TiviMate/Test", login.getHeader("User-Agent"))
+        assertEquals("user name", login.requestUrl?.queryParameter("username"))
+
+        server.enqueue(MockResponse().setBody("""[{"category_id":"1","category_name":"News"}]"""))
+        assertEquals("News", client.liveCategories().single().name)
+        server.enqueue(MockResponse().setBody("""[{"stream_id":42,"num":7,"name":"BBC News","stream_icon":"logo.png","epg_channel_id":"BBC.UK","category_id":"1","tv_archive":"1","tv_archive_duration":3}]"""))
+        val channel = client.liveStreams().single()
+        assertEquals("42", channel.id)
+        assertEquals(7, channel.number)
+        assertEquals("bbc.uk", channel.epgId)
+        assertTrue(channel.archive)
+    }
+
+    @Test fun normalizesProviderEndpoints() {
+        assertEquals("http://example.com:8080/", XtreamClient.normalizeServer("example.com:8080/player_api.php").toString())
+        assertEquals("https://example.com/tv", XtreamClient.normalizeServer("https://example.com/tv/xmltv.php").toString())
+    }
+
+    @Test fun buildsEncodedPlaybackUrls() {
+        assertTrue(client.liveUrl("42").endsWith("/live/user%20name/p%40ss%2Fword/42.ts"))
+        assertTrue(client.liveUrl("42", true).endsWith("/live/user%20name/p%40ss%2Fword/42.m3u8"))
+        assertTrue(client.movieUrl("9", "mkv").endsWith("/movie/user%20name/p%40ss%2Fword/9.mkv"))
+        assertTrue(client.episodeUrl("8", "mp4").endsWith("/series/user%20name/p%40ss%2Fword/8.mp4"))
+    }
+
+    @Test fun seriesEpisodesAreFlattenedAndSorted() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"episodes":{"2":[{"id":"22","episode_num":2,"title":"Later","container_extension":"mkv"}],"1":[{"id":"11","episode_num":1,"title":"Pilot","container_extension":"mp4","info":{"plot":"Start"}}]}}"""))
+        val episodes = client.seriesInfo("5")
+        assertEquals(listOf("11", "22"), episodes.map { it.id })
+        assertEquals("Start", episodes.first().plot)
+    }
+
+    @Test(expected = XtreamException::class)
+    fun explainsRejectedAgent(): Unit = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("denied"))
+        client.account()
+        Unit
+    }
+}
