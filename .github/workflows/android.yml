@@ -1,0 +1,57 @@
+name: Android CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      assemble_release:
+        description: "Also assemble the unsigned release APK"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+          cache-read-only: false
+      - name: Unit tests, lint, and debug APK
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: XtrmePlayer-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XtrmePlayer-test-results
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+      - name: Optional release APK
+        if: inputs.assemble_release
+        run: ./gradlew assembleRelease
+      - name: Upload unsigned release APK
+        if: inputs.assemble_release
+        uses: actions/upload-artifact@v4
+        with:
+          name: XtrmePlayer-release-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error

@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/guide" android:textSize="28sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+        <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="Back" />
+    </LinearLayout>
+    <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="8dp" android:textColor="@color/text_secondary" />
+    <HorizontalScrollView android:id="@+id/headerScroll" android:layout_width="match_parent" android:layout_height="48dp" android:scrollbars="none" android:focusable="false">
+        <LinearLayout android:id="@+id/timeHeader" android:layout_width="wrap_content" android:layout_height="match_parent" android:orientation="horizontal" />
+    </HorizontalScrollView>
+    <HorizontalScrollView android:id="@+id/guideScroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/guideRows" android:layout_width="wrap_content" android:layout_height="match_parent" android:nestedScrollingEnabled="false" />
+    </HorizontalScrollView>
+</LinearLayout>

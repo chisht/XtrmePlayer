@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">XtrmePlayer</string>
+    <string name="server">Server URL</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="user_agent">User-Agent</string>
+    <string name="connect">Save &amp; connect</string>
+    <string name="connecting">Connecting…</string>
+    <string name="live_tv">Live TV</string>
+    <string name="guide">TV Guide</string>
+    <string name="movies">Movies</string>
+    <string name="series">Series</string>
+    <string name="refresh">Refresh</string>
+    <string name="settings">Settings</string>
+    <string name="favourites">Favourites</string>
+    <string name="all_channels">All channels</string>
+    <string name="no_items">Nothing here yet. Refresh to download your catalogue.</string>
+    <string name="sync_channel">Catalogue updates</string>
+    <string name="sync_description">Background catalogue and EPG downloads</string>
+    <string name="updating">Updating XtrmePlayer</string>
+    <string name="updating_detail">Downloading catalogue and TV guide…</string>
+</resources>

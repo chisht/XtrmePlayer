@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="92dp" android:orientation="horizontal" android:gravity="center_vertical" android:background="@drawable/card_background" android:padding="12dp" android:layout_marginBottom="8dp" android:focusable="true" android:clickable="true">
+    <TextView android:id="@+id/number" android:layout_width="54dp" android:layout_height="wrap_content" android:gravity="center" android:textColor="@color/accent" android:textSize="18sp" android:textStyle="bold" />
+    <ImageView android:id="@+id/logo" android:layout_width="64dp" android:layout_height="56dp" android:scaleType="fitCenter" android:contentDescription="@null" android:background="@drawable/poster_placeholder" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="14dp" android:layout_marginEnd="8dp">
+        <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/programme" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:textColor="@color/text_secondary" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <TextView android:id="@+id/favourite" android:layout_width="36dp" android:layout_height="wrap_content" android:gravity="center" android:textColor="@color/accent" android:textSize="24sp" />
+</LinearLayout>

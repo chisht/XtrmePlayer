@@ -1,0 +1,203 @@
+package app.xtrmeplayer.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 1) {
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.setForeignKeyConstraintsEnabled(false)
+        db.enableWriteAheadLogging()
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE categories(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,pos INTEGER NOT NULL,PRIMARY KEY(kind,id))")
+        db.execSQL("CREATE TABLE channels(id TEXT PRIMARY KEY,num INTEGER,name TEXT,logo TEXT,epg_id TEXT,category_id TEXT,pos INTEGER,archive INTEGER DEFAULT 0,archive_days INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE movies(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,extension TEXT,plot TEXT,rating TEXT,pos INTEGER)")
+        db.execSQL("CREATE TABLE series(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,plot TEXT,rating TEXT,pos INTEGER)")
+        db.execSQL("CREATE TABLE episodes(id TEXT PRIMARY KEY,series_id TEXT,season INTEGER,number INTEGER,title TEXT,extension TEXT,plot TEXT,image TEXT)")
+        db.execSQL("CREATE TABLE programmes(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)")
+        db.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
+        db.execSQL("CREATE TABLE favourites(channel_id TEXT PRIMARY KEY)")
+        db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)")
+        createIndexes(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX channels_category ON channels(category_id,pos)")
+        db.execSQL("CREATE INDEX movies_category ON movies(category_id,pos)")
+        db.execSQL("CREATE INDEX series_category ON series(category_id,pos)")
+        db.execSQL("CREATE INDEX episodes_series ON episodes(series_id,season,number)")
+    }
+
+    @Synchronized
+    fun replaceCatalogue(
+        liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
+        channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            listOf("categories", "channels", "movies", "series").forEach { db.delete(it, null, null) }
+            insertCategories(db, "live", liveCategories)
+            insertCategories(db, "vod", vodCategories)
+            insertCategories(db, "series", seriesCategories)
+            channels.forEach { channel ->
+                db.insertWithOnConflict("channels", null, ContentValues().apply {
+                    put("id", channel.id); put("num", channel.number); put("name", channel.name)
+                    put("logo", channel.logo); put("epg_id", channel.epgId)
+                    put("category_id", channel.categoryId); put("pos", channel.position)
+                    put("archive", channel.archive); put("archive_days", channel.archiveDays)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            movies.forEach { insertMedia(db, "movies", it) }
+            series.forEach { insertMedia(db, "series", it) }
+            putMeta(db, "last_sync", System.currentTimeMillis().toString())
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    private fun insertCategories(db: SQLiteDatabase, kind: String, items: List<Category>) {
+        items.forEach { category ->
+            db.insertWithOnConflict("categories", null, ContentValues().apply {
+                put("kind", kind); put("id", category.id); put("name", category.name); put("pos", category.position)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    private fun insertMedia(db: SQLiteDatabase, table: String, item: MediaItem) {
+        db.insertWithOnConflict(table, null, ContentValues().apply {
+            put("id", item.id); put("name", item.name); put("image", item.image)
+            put("category_id", item.categoryId); put("plot", item.plot); put("rating", item.rating)
+            put("pos", item.position)
+            if (table == "movies") put("extension", item.extension)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    @Synchronized
+    fun replaceEpisodes(seriesId: String, episodes: List<Episode>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("episodes", "series_id=?", arrayOf(seriesId))
+            episodes.forEach { episode ->
+                db.insertWithOnConflict("episodes", null, ContentValues().apply {
+                    put("id", episode.id); put("series_id", episode.seriesId); put("season", episode.season)
+                    put("number", episode.number); put("title", episode.title); put("extension", episode.extension)
+                    put("plot", episode.plot); put("image", episode.image)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun categories(kind: String): List<Category> = readableDatabase.rawQuery(
+        "SELECT id,name,pos FROM categories WHERE kind=? ORDER BY pos", arrayOf(kind)
+    ).use { cursor -> cursor.map { Category(it.string(0), it.string(1), it.int(2)) } }
+
+    fun channels(categoryId: String? = null, favouritesOnly: Boolean = false): List<Channel> {
+        val where = mutableListOf<String>()
+        val args = mutableListOf<String>()
+        if (!categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
+        if (favouritesOnly) where += "EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id)"
+        val sql = "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c" +
+            (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) + " ORDER BY c.pos"
+        return readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor -> cursor.map { it.channel() } }
+    }
+
+    fun channel(id: String): Channel? = readableDatabase.rawQuery(
+        "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c WHERE c.id=? LIMIT 1",
+        arrayOf(id),
+    ).use { if (it.moveToFirst()) it.channel() else null }
+
+    fun media(kind: String, categoryId: String? = null): List<MediaItem> {
+        val table = if (kind == "movies") "movies" else "series"
+        val filter = !categoryId.isNullOrBlank() && categoryId != "*"
+        return readableDatabase.rawQuery(
+            "SELECT * FROM $table" + (if (filter) " WHERE category_id=?" else "") + " ORDER BY pos",
+            if (filter) arrayOf(categoryId) else emptyArray(),
+        ).use { cursor -> cursor.map { it.media(table) } }
+    }
+
+    fun mediaItem(kind: String, id: String): MediaItem? {
+        val table = if (kind == "movies") "movies" else "series"
+        return readableDatabase.rawQuery("SELECT * FROM $table WHERE id=? LIMIT 1", arrayOf(id)).use {
+            if (it.moveToFirst()) it.media(table) else null
+        }
+    }
+
+    fun episodes(seriesId: String): List<Episode> = readableDatabase.rawQuery(
+        "SELECT * FROM episodes WHERE series_id=? ORDER BY season,number", arrayOf(seriesId)
+    ).use { cursor -> cursor.map {
+        Episode(it.string(0), it.string(1), it.int(2), it.int(3), it.string(4), it.string(5), it.string(6), it.string(7))
+    } }
+
+    fun toggleFavourite(id: String): Boolean {
+        val favourite = readableDatabase.rawQuery("SELECT 1 FROM favourites WHERE channel_id=?", arrayOf(id)).use { it.moveToFirst() }
+        if (favourite) writableDatabase.delete("favourites", "channel_id=?", arrayOf(id))
+        else writableDatabase.insert("favourites", null, ContentValues().apply { put("channel_id", id) })
+        return !favourite
+    }
+
+    fun nowNext(epgId: String, now: Long = System.currentTimeMillis()): List<Programme> {
+        if (epgId.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT channel,start,stop,title,description FROM programmes WHERE channel=? AND stop>? ORDER BY start LIMIT 2",
+            arrayOf(epgId.lowercase(), now.toString()),
+        ).use { cursor -> cursor.map { it.programme() } }
+    }
+
+    fun programmes(epgId: String, from: Long, to: Long): List<Programme> {
+        if (epgId.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT channel,start,stop,title,description FROM programmes WHERE channel=? AND stop>? AND start<? ORDER BY start",
+            arrayOf(epgId.lowercase(), from.toString(), to.toString()),
+        ).use { cursor -> cursor.map { it.programme() } }
+    }
+
+    fun programmeCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM programmes", null).use {
+        if (it.moveToFirst()) it.getLong(0) else 0
+    }
+
+    fun lastSync(): Long = readableDatabase.rawQuery("SELECT value FROM meta WHERE key='last_sync'", null).use {
+        if (it.moveToFirst()) it.string(0).toLongOrNull() ?: 0 else 0
+    }
+
+    @Synchronized
+    fun putMeta(key: String, value: String) = putMeta(writableDatabase, key, value)
+    private fun putMeta(db: SQLiteDatabase, key: String, value: String) {
+        db.insertWithOnConflict("meta", null, ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    companion object {
+        @Volatile private var instance: PlayerDb? = null
+        fun get(context: Context) = instance ?: synchronized(this) {
+            instance ?: PlayerDb(context.applicationContext).also { instance = it }
+        }
+
+        const val EPG_SCHEMA = "(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)"
+    }
+}
+
+fun <T> Cursor.map(block: (Cursor) -> T): List<T> {
+    val result = ArrayList<T>(count)
+    while (moveToNext()) result += block(this)
+    return result
+}
+fun Cursor.string(column: Int) = if (isNull(column)) "" else getString(column)
+fun Cursor.int(column: Int) = if (isNull(column)) 0 else getInt(column)
+private fun Cursor.channel() = Channel(
+    string(0), int(1), string(2), string(3), string(4), string(5), int(6),
+    int(7) != 0, int(8), int(9) != 0,
+)
+private fun Cursor.media(table: String) = MediaItem(
+    id = string(0), name = string(1), image = string(2), categoryId = string(3),
+    extension = if (table == "movies") string(4) else "mp4",
+    plot = string(if (table == "movies") 5 else 4), rating = string(if (table == "movies") 6 else 5),
+    position = int(if (table == "movies") 7 else 6),
+)
+private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), string(3), string(4))
