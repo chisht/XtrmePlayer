@@ -54,7 +54,9 @@ class PlayerActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The player has nothing to type into. Keep the keyboard service out of this window so it can never
+        // sit in front of the arrow keys that change channel.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         savedInstanceState?.let { position = it.getInt(STATE_POSITION) }
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
     }
