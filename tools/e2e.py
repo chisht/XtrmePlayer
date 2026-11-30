@@ -388,7 +388,18 @@ def run():
     time.sleep(3)
     check("search never lists adult channels", find(dump(), "resultTitle", contains="Hot XXX") is None)
     # programme search in the TV guide
-    tap(find(dump(), "searchGuide"))
+    # Switch to the guide search and make sure the tab really is selected before typing (a tap can land while the
+    # keyboard is still animating away; a wrong mode would silently search movies instead of programmes).
+    for _ in range(4):
+        hide_keyboard()
+        tap(find(dump(), "searchGuide"))
+        time.sleep(1.5)
+        pill = find(dump(), "searchGuide")
+        if pill is not None and pill.get("selected") == "true":
+            break
+    pill = find(dump(), "searchGuide")
+    check("the TV guide search tab is selected", pill is not None and pill.get("selected") == "true",
+          "pill: %s" % (pill.attrib if pill is not None else None))
     clear_query()
     shell("input", "text", "show")
     root, _ = wait_for("programme hits", lambda r: find(r, "headerText", contains="On now") is not None, 25)
