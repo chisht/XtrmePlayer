@@ -169,9 +169,15 @@ def save_dump(name):
         f.write("\n".join(texts()))
 
 
-def video_brightness(path):
-    """Average luma of the upper half of a screenshot, via ffmpeg; the test card is bright, black is ~16."""
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vf", "crop=iw:ih/2:0:0,signalstats,metadata=print", "-f", "null", "-"],
+def video_brightness(path, crop=None):
+    """Average luma of part of a screenshot, via ffmpeg; the test card is bright, black is ~16.
+    `crop` is a uiautomator bounds string like "[10,20][300,200]"; by default the upper half of the screen."""
+    if crop:
+        l, t, r, b = map(int, re.findall(r"\d+", crop))
+        region = "crop=%d:%d:%d:%d" % (r - l, b - t, l, t)
+    else:
+        region = "crop=iw:ih/2:0:0"
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vf", region + ",signalstats,metadata=print", "-f", "null", "-"],
                        capture_output=True, text=True)
     m = re.search(r"YAVG=([\d.]+)", r.stderr)
     return float(m.group(1)) if m else -1.0
@@ -226,9 +232,22 @@ def run():
     root = dump()
     names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
     check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
+    # First OK on a channel plays it in the mini player beside the list; OK again goes full screen.
+    tap(find(root, "title", text="News One"))
+    end = time.time() + 25
+    while time.time() < end and "/live/u/p%40ss/101.ts" not in provider_log():
+        time.sleep(1)
+    time.sleep(6)
+    root = dump()
+    frame = find(root, "miniFrame")
+    mini_shot = screenshot("mini-player")
+    mini_luma = video_brightness(mini_shot, crop=frame.get("bounds") if frame is not None else None)
+    check("the mini player plays live video beside the channel list",
+          "/live/u/p%40ss/101.ts" in provider_log() and mini_luma > 40, "mean luma %.1f, frame %s" % (mini_luma, frame is not None))
+    check("the selected channel's schedule is shown beside the mini player", any("News1.uk show" in t for t in texts(root)))
     tap(find(root, "title", text="News One"))
     root, _ = wait_for("player", lambda r: find(r, "playerView"), 30)
-    check("player screen opens", root is not None)
+    check("pressing OK on the playing channel goes full screen", root is not None)
     time.sleep(6)
     shot = screenshot("player-101")
     brightness = video_brightness(shot)

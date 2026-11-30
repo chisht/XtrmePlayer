@@ -40,4 +40,9 @@ class AppPrefs(context: Context) {
     var hideAdult: Boolean
         get() = prefs.getBoolean("hide_adult", true)
         set(value) { prefs.edit().putBoolean("hide_adult", value).apply() }
+
+    /** Tune the highlighted channel in the mini player after a pause. Off by default: every channel you rest on opens a stream. */
+    var previewOnFocus: Boolean
+        get() = prefs.getBoolean("preview_on_focus", false)
+        set(value) { prefs.edit().putBoolean("preview_on_focus", value).apply() }
 }

@@ -1,0 +1,84 @@
+package app.xtrmeplayer.ui
+
+import android.content.Context
+import android.view.View
+import android.widget.TextView
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.CredentialStore
+import app.xtrmeplayer.net.XtreamClient
+
+/**
+ * The small picture next to the channel list. It owns one stream at a time and gives it up whenever the screen is
+ * left, because every open stream counts against the provider's connection limit.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class MiniPlayer(private val context: Context, private val view: PlayerView, private val hint: TextView) {
+    private var player: ExoPlayer? = null
+    private var retries = 0
+    private val retry = Runnable { player?.let { it.prepare(); it.playWhenReady = true } }
+
+    /** The channel in the window; kept after [release] so it can be picked up again when the screen returns. */
+    var channel: Channel? = null
+        private set
+    val active: Boolean get() = player != null
+
+    fun play(channel: Channel) {
+        this.channel = channel
+        retries = 0
+        val exo = player ?: create()
+        val url = XtreamClient(CredentialStore(context).load()).liveUrl(channel.id)
+        exo.setMediaItem(PlayerFactory.liveItem(url))
+        exo.prepare()
+        exo.playWhenReady = true
+        hint.visibility = View.GONE
+    }
+
+    fun resume() { channel?.let { if (player == null) play(it) } }
+
+    /** Free the connection but remember the channel. */
+    fun release() {
+        view.removeCallbacks(retry)
+        view.player = null
+        player?.release()
+        player = null
+    }
+
+    /** Free the connection and forget the channel (leaving Live TV). */
+    fun forget() {
+        release()
+        channel = null
+        hint.setText(DEFAULT_HINT)
+        hint.visibility = View.VISIBLE
+    }
+
+    private fun create(): ExoPlayer {
+        val userAgent = CredentialStore(context).load().userAgent
+        return PlayerFactory.build(context, userAgent).also { exo ->
+            player = exo
+            view.player = exo
+            view.useController = false
+            exo.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) retries = 0 }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (retries < MAX_RETRIES) {
+                        retries++
+                        view.removeCallbacks(retry)
+                        view.postDelayed(retry, 1500L * retries)
+                    } else {
+                        hint.text = "Can't play this channel (${error.errorCodeName})"
+                        hint.visibility = View.VISIBLE
+                    }
+                }
+            })
+        }
+    }
+
+    private companion object {
+        const val MAX_RETRIES = 3
+        val DEFAULT_HINT = app.xtrmeplayer.R.string.mini_hint
+    }
+}
