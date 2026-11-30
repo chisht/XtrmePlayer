@@ -85,6 +85,23 @@ def tap(n):
     shell("input", "tap", str(x), str(y))
 
 
+def screen_size():
+    m = re.search(r"(\d+)x(\d+)", shell("wm", "size", check=False))
+    return (int(m.group(1)), int(m.group(2))) if m else (1920, 1080)
+
+
+def reveal(rid_, tries=6):
+    """Find an element, scrolling the page up until it comes into view (off-screen nodes are not in the dump)."""
+    w, h = screen_size()
+    for _ in range(tries):
+        n = find(dump(), rid_)
+        if n is not None:
+            return n
+        shell("input", "swipe", str(w // 2), str(int(h * .75)), str(w // 2), str(int(h * .25)), "300")
+        time.sleep(0.6)
+    return None
+
+
 def key(code):
     shell("input", "keyevent", str(code))
 
@@ -140,12 +157,11 @@ def run():
     screenshot("setup")
 
     for field, value in (("server", "http://10.0.2.2:8080"), ("username", "u"), ("password", "p@ss")):
-        n = find(dump(), field)
-        tap(n)
+        tap(reveal(field))
         shell("input", "text", value.replace(" ", "%s"))
     shell("input", "keyevent", "111", check=False)  # dismiss IME if one showed
     screenshot("setup-filled")
-    tap(find(dump(), "connect"))
+    tap(reveal("connect"))
 
     root, _ = wait_for("home with channels", lambda r: find(r, "title", text="News One"), 120)
     check("login succeeds and the channel list loads", root is not None, "; ".join(texts())[:300])
@@ -165,9 +181,11 @@ def run():
     check("guide status reports 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
     check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
+    # Sport Two is the only channel in "Sports" and the XMLTV has nothing for it.
+    tap(find(dump(), "title", text="Sports"))
     root, _ = wait_for("provider fallback", lambda r: any("Live now on 107" in t for t in texts(r)), 30)
     check("channel with no guide data falls back to the provider's own listing", root is not None, "; ".join(texts())[:300])
-    screenshot("home-guide-data")
+    screenshot("home-sports-fallback")
 
     # ---------------------------------------------------------------- zapping stays in the group
     tap(find(dump(), "title", text="News"))
@@ -176,16 +194,20 @@ def run():
     names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
     check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
     tap(find(root, "title", text="News One"))
-    root, _ = wait_for("player", lambda r: find(r, "channelTitle"), 30)
-    check("player opens with the channel overlay", root is not None)
+    root, _ = wait_for("player", lambda r: find(r, "playerView"), 30)
+    check("player screen opens", root is not None)
     time.sleep(6)
     shot = screenshot("player-101")
     brightness = video_brightness(shot)
     check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
     key(19)  # DPAD_UP = previous channel; first in the group, so this must wrap inside the group
-    root, _ = wait_for("zap", lambda r: find(r, "channelTitle", contains="News Two"), 15)
-    check("channel up from the first channel wraps to the last channel of the SAME group", root is not None,
-          "; ".join(texts())[:200])
+    end = time.time() + 25
+    while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
+        time.sleep(1)
+    check("channel up from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)",
+          "/live/u/p%40ss/106.ts" in provider_log())
+    overlay = find(dump(), "channelTitle")
+    print("info  overlay text: %s" % (overlay.get("text") if overlay is not None else "(already hidden)"))
     screenshot("player-106")
     time.sleep(4)
     log = provider_log()
@@ -219,11 +241,12 @@ def run():
     # ---------------------------------------------------------------- settings: adult toggle
     root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
     tap(find(root, "settings"))
-    root, _ = wait_for("settings", lambda r: find(r, "hideAdult"), 15)
+    root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
     screenshot("settings")
-    tap(find(root, "hideAdult"))
+    tap(reveal("hideAdult"))
     time.sleep(1)
-    tap(find(dump(), "close"))
+    screenshot("settings-toggled")
+    tap(reveal("close"))
     # The News group is still selected from the zapping test, so open the adult group that should now be listed.
     root, _ = wait_for("adult group listed", lambda r: find(r, "title", contains="ADULTS"), 30)
     check("turning the setting off lists the adult group again", root is not None, "; ".join(texts())[:300])

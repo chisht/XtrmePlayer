@@ -141,10 +141,14 @@ class Handler(BaseHTTPRequestHandler):
         if not ffmpeg:
             return self.send(b'ffmpeg not installed', 'text/plain', code=404)
         sid = os.path.splitext(path.rsplit('/', 1)[-1])[0]
-        text = "Channel %s  %%{localtime}" % sid
+        font = next((f for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                                 "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                                 "/usr/share/fonts/TTF/DejaVuSans.ttf") if os.path.exists(f)), None)
+        vf = ("drawtext=fontfile=%s:text='Channel %s  %%{localtime}':x=20:y=20:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.6"
+              % (font, sid)) if font else "null"  # no font installed: plain test card
         cmd = [ffmpeg, '-loglevel', 'error', '-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25',
                '-f', 'lavfi', '-i', 'sine=frequency=%d' % (300 + 40 * (int(sid) % 10) if sid.isdigit() else 440),
-               '-vf', "drawtext=text='%s':x=20:y=20:fontsize=28:fontcolor=white:box=1:boxcolor=black@0.6" % text,
+               '-vf', vf,
                '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-c:a', 'aac', '-f', 'mpegts', '-']
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
         try:
