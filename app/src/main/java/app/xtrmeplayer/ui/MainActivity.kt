@@ -17,7 +17,6 @@ import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
-import app.xtrmeplayer.data.SyncManager
 import app.xtrmeplayer.databinding.ActivityMainBinding
 import app.xtrmeplayer.work.SyncWorker
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private var categoryId = "*"
     private var categories = listOf<Category>()
     private val prefs by lazy { AppPrefs(this) }
+    private var syncRunning = false
     private var currentTab = 0
     private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
 
@@ -62,13 +62,21 @@ class MainActivity : AppCompatActivity() {
         binding.refresh.scaleOnFocus(1.06f); binding.settings.scaleOnFocus(1.06f)
         markTab()
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
-            val state = infos?.firstOrNull()?.state ?: return@observe
-            when (state) {
-                WorkInfo.State.RUNNING -> binding.status.setText(R.string.updating_detail)
-                WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED -> loadData()
-                else -> Unit
+            val info = infos?.firstOrNull() ?: return@observe
+            when (info.state) {
+                WorkInfo.State.RUNNING -> setSyncing(true, info.progress.getString(SyncWorker.KEY_STAGE) ?: "Starting…")
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> setSyncing(true, "Waiting to start…")
+                else -> { setSyncing(false); loadData() }
             }
         }
+    }
+
+    /** One place decides what the Refresh button and the top of the screen say about a running update. */
+    private fun setSyncing(on: Boolean, stage: String = "") {
+        syncRunning = on
+        binding.syncProgress.visibility = if (on) View.VISIBLE else View.GONE
+        binding.refresh.setText(if (on) R.string.updating_button else R.string.refresh)
+        if (on) binding.status.text = stage
     }
 
     override fun onResume() {
@@ -79,7 +87,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
-    private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
+    // The guide opens in the live group being browsed, not the whole lineup.
+    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*"))
 
     private fun selectMode(value: String) {
         mode = value; categoryId = "*"
@@ -106,9 +115,12 @@ class MainActivity : AppCompatActivity() {
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
-            val guide = withContext(Dispatchers.IO) { db.meta("epg_status") }
-            binding.status.text = if (lastSync == 0L) getString(R.string.no_items)
-                else "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}  ·  Hold Select on a channel to favourite it"
+            val (guide, syncError) = withContext(Dispatchers.IO) { db.meta("epg_status") to db.meta("sync_error") }
+            if (!syncRunning) binding.status.text = when {
+                syncError.isNotBlank() -> "Last update failed: $syncError  ·  Press Refresh to try again"
+                lastSync == 0L -> getString(R.string.no_items)
+                else -> "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}  ·  Hold Select on a channel to favourite it"
+            }
             loadItems()
         }
     }
@@ -147,16 +159,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        binding.refresh.isEnabled = false
-        binding.status.setText(R.string.connecting)
-        lifecycleScope.launch {
-            try {
-                val counts = SyncManager(this@MainActivity).refresh()
-                binding.status.text = "${counts.live} channels  ·  ${counts.movies} movies  ·  ${counts.series} series"
-                loadData()
-            } catch (e: Exception) {
-                binding.status.text = e.message ?: "Refresh failed"
-            } finally { binding.refresh.isEnabled = true }
+        if (syncRunning) {
+            Toast.makeText(this, "Already updating - progress is shown at the top", Toast.LENGTH_SHORT).show()
+            return
         }
+        // Run it in the background worker like the automatic update does, so only one update ever runs at a time.
+        SyncWorker.refreshNow(this, replace = false)
     }
 }

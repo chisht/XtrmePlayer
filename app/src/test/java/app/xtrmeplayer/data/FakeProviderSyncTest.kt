@@ -109,4 +109,13 @@ class FakeProviderSyncTest {
         assertEquals(7, db.channels().size)
         assertTrue(db.meta("epg_status"), db.meta("epg_status").startsWith("failed:"))
     }
+
+    @Test fun tellsTheScreenWhatItIsDoing() {
+        val stages = mutableListOf<String>()
+        runBlocking { SyncManager(context).refresh(progress = { stages += it }) }
+        assertTrue(stages.toString(), stages.first().startsWith("Signing in"))
+        assertTrue(stages.toString(), stages.any { it.startsWith("Saving 7 channels") })
+        assertTrue(stages.toString(), stages.any { it.contains("TV guide") })
+        assertEquals("", PlayerDb.get(context).meta("sync_error"))
+    }
 }

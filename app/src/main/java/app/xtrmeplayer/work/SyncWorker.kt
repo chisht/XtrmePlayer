@@ -17,7 +17,10 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import app.xtrmeplayer.R
+import app.xtrmeplayer.data.CrashLog
+import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.SyncManager
 import java.util.concurrent.TimeUnit
 
@@ -26,10 +29,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         return try {
             // Android 12+ can refuse a foreground service start; syncing quietly is still fine.
             try { setForeground(createForegroundInfo()) } catch (_: Exception) {}
-            SyncManager(applicationContext).refresh()
+            SyncManager(applicationContext).refresh(progress = { stage -> setProgressAsync(workDataOf(KEY_STAGE to stage)) })
             Result.success()
         } catch (e: Exception) {
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            val message = e.message ?: e.javaClass.simpleName
+            CrashLog.note(applicationContext, "Update failed (attempt ${runAttemptCount + 1})", e)
+            PlayerDb.get(applicationContext).putMeta("sync_error", message)
+            if (runAttemptCount < 3) Result.retry() else Result.failure(workDataOf(KEY_ERROR to message))
         }
     }
 
@@ -53,6 +59,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val NOTIFICATION_ID = 41
         private const val PERIODIC = "periodic-sync"
         const val MANUAL = "manual-sync"
+        const val KEY_STAGE = "stage"
+        const val KEY_ERROR = "error"
 
         fun createChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -71,11 +79,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             )
         }
 
-        fun refreshNow(context: Context) {
+        /** [replace] restarts a sync that is already running (new login); false leaves a running one alone. */
+        fun refreshNow(context: Context, replace: Boolean = true) {
             val request = OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(MANUAL, ExistingWorkPolicy.REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(MANUAL, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
     }
 }

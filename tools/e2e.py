@@ -279,11 +279,17 @@ def run():
     check("schedule pane lists programmes with a NOW marker", root is not None and any(t == "NOW" for t in texts(root)))
     screenshot("guide")
     save_dump("guide")
-    for _ in range(14):
-        key(20)  # DPAD_DOWN through the channel list
-        time.sleep(0.8)
-        if find(dump(), "scheduleTitle", text="Sport Two") is not None:
+    group_button = find(root, "groupButton")
+    check("guide opens in the group that was being browsed (News), not the whole lineup",
+          group_button is not None and "News" in group_button.get("text", ""), group_button.get("text", "") if group_button is not None else "no group button")
+    check("guide lists only that group's channels", "Cartoons" not in texts(root) and "Sport Two" not in texts(root))
+    # Sport Two lives in "Sports"; switch group with the group button.
+    for _ in range(8):
+        button = find(dump(), "groupButton")
+        if button is not None and "Sports" in button.get("text", ""):
             break
+        tap(button)
+        time.sleep(1.5)
     root, _ = wait_for("sport two schedule", lambda r: any("Live now on 107" in t for t in texts(r)), 20)
     check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
     screenshot("guide-provider-listing")
@@ -295,6 +301,7 @@ def run():
     tap(find(root, "settings"))
     root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
     screenshot("settings")
+    check("settings shows the problem report section", reveal("problemReport") is not None)
     tap(reveal("hideAdult"))
     time.sleep(1)
     screenshot("settings-toggled")

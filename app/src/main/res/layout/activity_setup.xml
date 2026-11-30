@@ -4,9 +4,9 @@
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:background="@drawable/card_background" android:padding="32dp">
             <LinearLayout android:layout_width="280dp" android:layout_height="wrap_content" android:layout_gravity="center_vertical" android:orientation="vertical">
                 <ImageView android:layout_width="72dp" android:layout_height="72dp" android:src="@drawable/ic_tv" android:contentDescription="@null" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/app_name" android:textSize="34sp" android:textStyle="bold" android:textColor="@color/text_primary" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Your TV. Your channels." android:textSize="18sp" android:textColor="@color/text_secondary" />
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="Your account is stored privately on this device. No provider content is included." android:textColor="@color/text_muted" android:textSize="13sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:text="@string/app_name" android:textSize="29sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Your TV. Your channels." android:textSize="15sp" android:textColor="@color/text_secondary" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="Your account is stored privately on this device. No provider content is included." android:textColor="@color/text_muted" android:textSize="11sp" />
             </LinearLayout>
             <LinearLayout android:layout_width="460dp" android:layout_height="wrap_content" android:layout_marginStart="36dp" android:orientation="vertical">
                 <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/server" app:hintTextColor="@color/text_secondary" app:boxStrokeColor="@color/accent">
@@ -25,7 +25,7 @@
                     <Button android:id="@+id/connect" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/connect" />
                     <ProgressBar android:id="@+id/progress" android:layout_width="32dp" android:layout_height="32dp" android:layout_marginStart="20dp" android:visibility="gone" />
                 </LinearLayout>
-                <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/text_secondary" android:textSize="15sp" />
+                <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/text_secondary" android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -7,6 +7,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 3) {
+    // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
+    // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
+    private val writeLock = Any()
+
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(false)
         db.enableWriteAheadLogging()
@@ -43,8 +47,14 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.execSQL("CREATE INDEX episodes_series ON episodes(series_id,season,number)")
     }
 
-    @Synchronized
     fun replaceCatalogue(
+        liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
+        channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
+    ) = synchronized(writeLock) {
+        replaceCatalogueLocked(liveCategories, vodCategories, seriesCategories, channels, movies, series)
+    }
+
+    private fun replaceCatalogueLocked(
         liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
         channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
     ) {
@@ -88,8 +98,11 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    @Synchronized
-    fun replaceEpisodes(seriesId: String, episodes: List<Episode>) {
+    fun replaceEpisodes(seriesId: String, episodes: List<Episode>) = synchronized(writeLock) {
+        replaceEpisodesLocked(seriesId, episodes)
+    }
+
+    private fun replaceEpisodesLocked(seriesId: String, episodes: List<Episode>) {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -213,8 +226,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         if (it.moveToFirst()) it.string(0).toLongOrNull() ?: 0 else 0
     }
 
-    @Synchronized
-    fun putMeta(key: String, value: String) = putMeta(writableDatabase, key, value)
+    fun putMeta(key: String, value: String) = synchronized(writeLock) { putMeta(writableDatabase, key, value) }
     private fun putMeta(db: SQLiteDatabase, key: String, value: String) {
         db.insertWithOnConflict("meta", null, ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE)
     }

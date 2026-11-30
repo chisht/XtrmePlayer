@@ -41,7 +41,7 @@ object XmlTvTime {
 }
 
 class XmlTvImporter(private val db: PlayerDb) {
-    fun import(source: InputStream, now: Long = System.currentTimeMillis()): Int {
+    fun import(source: InputStream, now: Long = System.currentTimeMillis(), onProgress: ((Int) -> Unit)? = null): Int {
         val raw = source.buffered()
         raw.mark(2)
         val first = raw.read(); val second = raw.read(); raw.reset()
@@ -94,6 +94,7 @@ class XmlTvImporter(private val db: PlayerDb) {
                                     put("title", title); put("description", description)
                                 })
                                 count++
+                                if (count % 5000 == 0) onProgress?.invoke(count)
                             }
                         }
                         start = 0
