@@ -62,8 +62,8 @@ class SyncManager(context: Context) {
         if (includeEpg) {
             progress("Channels are ready. Downloading the TV guide, you can watch meanwhile…", true)
             // A guide problem must never discard a good catalogue; record why instead so the UI can say.
-            val status = try {
-                client.httpClient.newCall(client.xmlTvRequest()).execute().use { response ->
+            fun download(http: okhttp3.OkHttpClient): String =
+                http.newCall(client.xmlTvRequest()).execute().use { response ->
                     if (!response.isSuccessful) throw IllegalStateException("guide server returned HTTP ${response.code}")
                     val body = response.body ?: throw IllegalStateException("guide server sent nothing")
                     val programmes = XmlTvImporter(db).import(
@@ -76,9 +76,19 @@ class SyncManager(context: Context) {
                     val matched = db.epgMatchedChannels()
                     "$programmes programmes, $matched of ${channels.size} channels matched"
                 }
-            } catch (e: Exception) {
-                CrashLog.note(appContext, "Guide update failed", e)
-                "failed: ${e.message ?: e.javaClass.simpleName}"
+            // Seen on a real provider: the big guide file died part-way with "stream was reset: PROTOCOL_ERROR" (HTTP/2).
+            // Try again, then fall back to plain HTTP/1.1, which that server handles.
+            val http1 = client.httpClient.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
+            var status = ""
+            for (attempt in 1..3) {
+                try {
+                    status = download(if (attempt == 1) client.httpClient else http1)
+                    break
+                } catch (e: Exception) {
+                    CrashLog.note(appContext, "Guide update failed (attempt $attempt of 3)", e)
+                    status = "failed: ${e.message ?: e.javaClass.simpleName}"
+                    if (attempt < 3) progress("The guide download was interrupted, trying again…", true)
+                }
             }
             db.putMeta("epg_status", status)
         }
