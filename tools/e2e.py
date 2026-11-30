@@ -90,11 +90,30 @@ def screen_size():
     return (int(m.group(1)), int(m.group(2))) if m else (1920, 1080)
 
 
-def reveal(rid_, tries=6):
+def hide_keyboard():
+    """The soft keyboard covers the lower half of a TV-sized screen; BACK only dismisses it when it is up."""
+    if "mInputShown=true" in shell("dumpsys", "input_method", check=False):
+        key(4)
+        time.sleep(0.7)
+
+
+def describe(limit=70):
+    """One line per visible element (id, text, bounds, clickable) - what a screenshot would have shown."""
+    lines = []
+    for n in nodes():
+        if rid(n) or n.get("text"):
+            lines.append("  %-18s %-34r %s%s" % (rid(n), n.get("text", "")[:34], n.get("bounds"), " click" if n.get("clickable") == "true" else ""))
+    return "\n".join(lines[:limit])
+
+
+def reveal(rid_, tries=6, text=None):
     """Find an element, scrolling the page up until it comes into view (off-screen nodes are not in the dump)."""
     w, h = screen_size()
     for _ in range(tries):
-        n = find(dump(), rid_)
+        root = dump()
+        n = find(root, rid_)
+        if n is None and text is not None:
+            n = find(root, text=text)
         if n is not None:
             return n
         shell("input", "swipe", str(w // 2), str(int(h * .75)), str(w // 2), str(int(h * .25)), "300")
@@ -159,9 +178,10 @@ def run():
     for field, value in (("server", "http://10.0.2.2:8080"), ("username", "u"), ("password", "p@ss")):
         tap(reveal(field))
         shell("input", "text", value.replace(" ", "%s"))
+        hide_keyboard()
     shell("input", "keyevent", "111", check=False)  # dismiss IME if one showed
     screenshot("setup-filled")
-    tap(reveal("connect"))
+    tap(reveal("connect", text="Save & connect"))
 
     root, _ = wait_for("home with channels", lambda r: find(r, "title", text="News One"), 120)
     check("login succeeds and the channel list loads", root is not None, "; ".join(texts())[:300])
@@ -268,7 +288,7 @@ except Abort as e:
     try:
         screenshot("aborted")
         save_dump("aborted")
-        print("screen at abort: " + "; ".join(texts())[:400])
+        print("screen at abort:\n" + describe())
     except Exception:
         pass
 except Exception as e:  # keep the artifact useful whatever goes wrong
