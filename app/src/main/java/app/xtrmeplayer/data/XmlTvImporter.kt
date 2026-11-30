@@ -41,7 +41,15 @@ object XmlTvTime {
 }
 
 class XmlTvImporter(private val db: PlayerDb) {
-    fun import(source: InputStream, now: Long = System.currentTimeMillis(), onProgress: ((Int) -> Unit)? = null): Int {
+    /**
+     * Imports the guide into a fresh table, committing in chunks so the database is never locked for the whole import,
+     * then swaps it in with one short transaction. With [wantedIds]/[wantedNames] only programmes for channels the user
+     * actually has are kept (a provider's guide covers thousands of channels the account does not show).
+     */
+    fun import(
+        source: InputStream, now: Long = System.currentTimeMillis(), onProgress: ((Int) -> Unit)? = null,
+        wantedIds: Set<String>? = null, wantedNames: Set<String>? = null,
+    ): Int {
         val raw = source.buffered()
         raw.mark(2)
         val first = raw.read(); val second = raw.read(); raw.reset()
@@ -54,9 +62,18 @@ class XmlTvImporter(private val db: PlayerDb) {
         sqlite.execSQL("CREATE TABLE programmes_new${PlayerDb.EPG_SCHEMA}")
         sqlite.execSQL("DROP TABLE IF EXISTS epg_names_new")
         sqlite.execSQL("CREATE TABLE epg_names_new${PlayerDb.EPG_NAMES_SCHEMA}")
+        val insert = sqlite.compileStatement("INSERT INTO programmes_new(channel,start,stop,title,description) VALUES (?,?,?,?,?)")
+        val nameInsert = sqlite.compileStatement("INSERT OR IGNORE INTO epg_names_new(name,channel) VALUES (?,?)")
+        val filtering = wantedIds != null || wantedNames != null
+        val accepted = HashSet<String>()
+        val horizon = now + 3 * 24 * 60 * 60_000L
         var count = 0
-        sqlite.beginTransaction()
+        var inBatch = 0
+        var open = false
+        fun begin() { sqlite.beginTransaction(); open = true }
+        fun commit() { sqlite.setTransactionSuccessful(); sqlite.endTransaction(); open = false }
         try {
+            begin()
             var channel = ""
             var xmlChannelId = ""
             var start = 0L
@@ -67,12 +84,16 @@ class XmlTvImporter(private val db: PlayerDb) {
             while (event != XmlPullParser.END_DOCUMENT) {
                 when (event) {
                     XmlPullParser.START_TAG -> when (parser.name) {
-                        "channel" -> xmlChannelId = (parser.getAttributeValue(null, "id") ?: "").trim().lowercase()
+                        "channel" -> {
+                            xmlChannelId = (parser.getAttributeValue(null, "id") ?: "").trim().lowercase()
+                            if (wantedIds?.contains(xmlChannelId) == true) accepted.add(xmlChannelId)
+                        }
                         "display-name" -> if (xmlChannelId.isNotEmpty()) {
                             val key = epgName(parser.nextText())
-                            if (key.isNotEmpty()) sqlite.insertWithOnConflict("epg_names_new", null, ContentValues().apply {
-                                put("name", key); put("channel", xmlChannelId)
-                            }, SQLiteDatabase.CONFLICT_IGNORE)
+                            if (key.isNotEmpty()) {
+                                if (wantedNames?.contains(key) == true) accepted.add(xmlChannelId)
+                                nameInsert.bindString(1, key); nameInsert.bindString(2, xmlChannelId); nameInsert.executeInsert()
+                            }
                         }
                         "programme" -> {
                             channel = (parser.getAttributeValue(null, "channel") ?: "").trim().lowercase()
@@ -88,39 +109,41 @@ class XmlTvImporter(private val db: PlayerDb) {
                     } else if (parser.name == "programme") {
                         if (channel.isNotEmpty() && start > 0) {
                             if (stop <= start) stop = start + 30 * 60_000L
-                            if (stop >= now - 24 * 60 * 60_000L) {
-                                sqlite.insert("programmes_new", null, ContentValues().apply {
-                                    put("channel", channel); put("start", start); put("stop", stop)
-                                    put("title", title); put("description", description)
-                                })
+                            if (stop >= now - 24 * 60 * 60_000L && start <= horizon && (!filtering || channel in accepted)) {
+                                insert.bindString(1, channel); insert.bindLong(2, start); insert.bindLong(3, stop)
+                                insert.bindString(4, title); insert.bindString(5, description)
+                                insert.executeInsert()
                                 count++
-                                if (count % 5000 == 0) onProgress?.invoke(count)
+                                if (++inBatch >= 5000) {
+                                    commit(); begin(); inBatch = 0
+                                    onProgress?.invoke(count)
+                                }
                             }
                         }
                         start = 0
-                        if (count % 1000 == 0) sqlite.yieldIfContendedSafely()
                     }
                 }
                 event = parser.next()
             }
-            if (count == 0) throw XtreamException("The guide file contained no current programmes")
+            if (count == 0) throw XtreamException("The guide file contained no current programmes for your channels")
+            commit()
+            begin()
             sqlite.execSQL("DROP TABLE programmes")
             sqlite.execSQL("ALTER TABLE programmes_new RENAME TO programmes")
             sqlite.execSQL("DROP TABLE epg_names")
             sqlite.execSQL("ALTER TABLE epg_names_new RENAME TO epg_names")
             sqlite.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
             db.putMeta("epg_sync", System.currentTimeMillis().toString())
-            sqlite.setTransactionSuccessful()
+            commit()
         } catch (e: XtreamException) {
             throw e
         } catch (e: Exception) {
             throw XtreamException("EPG download or parsing failed: ${e.message ?: e.javaClass.simpleName}", e)
         } finally {
-            sqlite.endTransaction()
+            if (open) sqlite.endTransaction()
+            try { insert.close(); nameInsert.close() } catch (_: Exception) {}
             try { input.close() } catch (_: Exception) {}
-            if (count == 0) {
-                try { sqlite.execSQL("DROP TABLE IF EXISTS programmes_new") } catch (_: Exception) {}
-            }
+            try { sqlite.execSQL("DROP TABLE IF EXISTS programmes_new") } catch (_: Exception) {}
             try { sqlite.execSQL("DROP TABLE IF EXISTS epg_names_new") } catch (_: Exception) {}
         }
         return count

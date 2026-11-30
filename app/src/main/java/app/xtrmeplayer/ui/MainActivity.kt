@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var categories = listOf<Category>()
     private val prefs by lazy { AppPrefs(this) }
     private var syncRunning = false
+    private var shownThisSync = false
     private var currentTab = 0
     private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
 
@@ -64,9 +65,13 @@ class MainActivity : AppCompatActivity() {
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
             val info = infos?.firstOrNull() ?: return@observe
             when (info.state) {
-                WorkInfo.State.RUNNING -> setSyncing(true, info.progress.getString(SyncWorker.KEY_STAGE) ?: "Starting…")
+                WorkInfo.State.RUNNING -> {
+                    setSyncing(true, info.progress.getString(SyncWorker.KEY_STAGE) ?: "Starting…")
+                    // The channels are saved long before the guide finishes: show them now, so TV can be watched meanwhile.
+                    if (info.progress.getBoolean(SyncWorker.KEY_READY, false) && !shownThisSync) { shownThisSync = true; loadData() }
+                }
                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> setSyncing(true, "Waiting to start…")
-                else -> { setSyncing(false); loadData() }
+                else -> { setSyncing(false); shownThisSync = false; loadData() }
             }
         }
     }
@@ -83,6 +88,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         markTab()
         loadData()
+    }
+
+    private fun updateEmptyState(empty: Boolean) {
+        binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.emptyState.text = if (syncRunning) "Loading your channels. The first download takes a few minutes and nothing can be browsed until the channel list is saved. After that you can watch while the TV guide finishes."
+        else "Nothing here yet. Press Refresh to download your channels."
     }
 
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
@@ -133,11 +144,13 @@ class MainActivity : AppCompatActivity() {
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                 binding.items.adapter = channelAdapter
                 channelAdapter.submitList(channels)
+                updateEmptyState(channels.isEmpty())
             } else {
                 val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
                 mediaAdapter.submitList(media)
+                updateEmptyState(media.isEmpty())
             }
         }
     }

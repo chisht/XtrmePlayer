@@ -114,8 +114,10 @@ class FakeProviderSyncTest {
     }
 
     @Test fun tellsTheScreenWhatItIsDoing() {
-        val stages = mutableListOf<String>()
-        runBlocking { SyncManager(context).refresh(progress = { stages += it }) }
+        val updates = mutableListOf<SyncProgress>()
+        runBlocking { SyncManager(context).refresh(progress = { updates += it }) }
+        val stages = updates.map { it.text }
+        assertTrue("channels become browsable before the guide finishes", updates.any { it.catalogueReady } && !updates.first().catalogueReady)
         assertTrue(stages.toString(), stages.first().startsWith("Signing in"))
         assertTrue(stages.toString(), stages.any { it.startsWith("Saving 7 channels") })
         assertTrue(stages.toString(), stages.any { it.contains("TV guide") })
