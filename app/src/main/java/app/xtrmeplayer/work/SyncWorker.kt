@@ -29,7 +29,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         return try {
             // Android 12+ can refuse a foreground service start; syncing quietly is still fine.
             try { setForeground(createForegroundInfo()) } catch (_: Exception) {}
-            SyncManager(applicationContext).refresh(progress = { stage -> setProgressAsync(workDataOf(KEY_STAGE to stage)) })
+            SyncManager(applicationContext).refresh(progress = { p -> setProgressAsync(workDataOf(KEY_STAGE to p.text, KEY_READY to p.catalogueReady)) })
             Result.success()
         } catch (e: Exception) {
             val message = e.message ?: e.javaClass.simpleName
@@ -60,6 +60,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val PERIODIC = "periodic-sync"
         const val MANUAL = "manual-sync"
         const val KEY_STAGE = "stage"
+        const val KEY_READY = "ready"
         const val KEY_ERROR = "error"
 
         fun createChannel(context: Context) {

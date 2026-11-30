@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.BuildInfo
 import app.xtrmeplayer.data.CrashLog
 import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.Credentials
@@ -37,6 +38,7 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         showReport()
+        binding.buildInfo.text = BuildInfo.describe(this)
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
     }

@@ -10,6 +10,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
     // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
     // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
     private val writeLock = Any()
+    private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(false)
@@ -28,6 +29,11 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.execSQL("CREATE TABLE favourites(channel_id TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)")
         createIndexes(db)
+    }
+
+    override fun onOpen(db: SQLiteDatabase) {
+        // Without WAL, reads wait for a running write: the screen would lag during an update. Say so if that happens.
+        if (!db.isWriteAheadLoggingEnabled) CrashLog.note(appContext, "Database is not in WAL mode: reads can wait for writes")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
