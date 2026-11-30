@@ -2,12 +2,37 @@ package app.xtrmeplayer.data
 
 import android.content.Context
 
-/** Name-based adult content detection, used to hide categories and channels by default. */
+/**
+ * Adult-content detection, ported from the Kodi add-on so both behave the same:
+ * the provider's own `is_adult` flag, group names, and only unambiguous item names
+ * ("Adult Swim" is a cartoon channel and "Sexy Beast" is a film, so neither is hidden).
+ */
 object AdultFilter {
-    private val pattern = Regex(
-        """(?i)(\bxxx\b|\badults?\b|\bporn\w*|\berotic\w*|\b18\s*\+|\bsex\b|\bplayboy\b|\bhustler\b|\bbrazzers\b|\bnsfw\b)""",
+    private val group = Regex(
+        """\bxxx|\bporn|\badults?\b(?!\s*swim)|\b18\s*\+|\+\s*18\b|\berotic|\bsexy?\b""" +
+            """|\bplayboy|\bhustler|\bbrazzers|\bhentai|\bonlyfans""",
+        RegexOption.IGNORE_CASE,
     )
-    fun isAdult(name: String) = pattern.containsMatchIn(name)
+    private val name = Regex("""\bxxx\b|\bporn|\b18\s*\+|\+\s*18\b|\bhentai""", RegexOption.IGNORE_CASE)
+
+    fun isAdultGroup(value: String) = group.containsMatchIn(value)
+    fun isAdultName(value: String) = name.containsMatchIn(value)
+
+    fun categories(list: List<Category>) = list.map { it.copy(adult = it.adult || isAdultGroup(it.name)) }
+
+    private fun adultIds(categories: List<Category>) = categories.filter { it.adult }.map { it.id }.toSet()
+
+    fun channels(list: List<Channel>, categories: List<Category>): List<Channel> {
+        val adult = adultIds(categories)
+        return list.map { c ->
+            c.copy(adult = c.adult || c.categoryId in adult || c.categoryIds.any { it in adult } || isAdultName(c.name))
+        }
+    }
+
+    fun media(list: List<MediaItem>, categories: List<Category>): List<MediaItem> {
+        val adult = adultIds(categories)
+        return list.map { m -> m.copy(adult = m.adult || m.categoryId in adult || isAdultName(m.name)) }
+    }
 }
 
 class AppPrefs(context: Context) {

@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-data class Category(val id: String, val name: String, val position: Int)
+data class Category(val id: String, val name: String, val position: Int, val adult: Boolean = false)
 data class Channel(
     val id: String,
     val number: Int,
@@ -17,6 +17,9 @@ data class Channel(
     val archive: Boolean = false,
     val archiveDays: Int = 0,
     val favourite: Boolean = false,
+    val adult: Boolean = false,
+    /** Extra categories from the provider's `category_ids`; used only to detect adult membership. */
+    val categoryIds: List<String> = emptyList(),
 )
 data class MediaItem(
     val id: String,
@@ -27,6 +30,7 @@ data class MediaItem(
     val plot: String = "",
     val rating: String = "",
     val position: Int = 0,
+    val adult: Boolean = false,
 )
 data class Episode(
     val id: String,

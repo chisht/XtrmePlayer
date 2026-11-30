@@ -15,12 +15,12 @@ class SyncManager(context: Context) {
         if (!credentials.configured) throw IllegalStateException("Provider account is not configured")
         val client = XtreamClient(credentials)
         client.account()
-        val liveCategories = client.liveCategories()
-        val channels = client.liveStreams()
-        val vodCategories = runCatching { client.vodCategories() }.getOrDefault(emptyList())
-        val movies = runCatching { client.vodStreams() }.getOrDefault(emptyList())
-        val seriesCategories = runCatching { client.seriesCategories() }.getOrDefault(emptyList())
-        val series = runCatching { client.series() }.getOrDefault(emptyList())
+        val liveCategories = AdultFilter.categories(client.liveCategories())
+        val channels = AdultFilter.channels(client.liveStreams(), liveCategories)
+        val vodCategories = AdultFilter.categories(runCatching { client.vodCategories() }.getOrDefault(emptyList()))
+        val movies = AdultFilter.media(runCatching { client.vodStreams() }.getOrDefault(emptyList()), vodCategories)
+        val seriesCategories = AdultFilter.categories(runCatching { client.seriesCategories() }.getOrDefault(emptyList()))
+        val series = AdultFilter.media(runCatching { client.series() }.getOrDefault(emptyList()), seriesCategories)
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
         if (includeEpg) {
             // A guide problem must never discard a good catalogue; record why instead so the UI can say.

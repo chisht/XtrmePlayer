@@ -6,6 +6,7 @@ import app.xtrmeplayer.data.Credentials
 import app.xtrmeplayer.data.Episode
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.Programme
+import app.xtrmeplayer.data.text
 import app.xtrmeplayer.data.value
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -102,7 +103,7 @@ class XtreamClient(
         .mapIndexedNotNull { index, element ->
             val item = element as? JsonObject ?: return@mapIndexedNotNull null
             val id = item.value("category_id")
-            if (id.isBlank()) null else Category(id, item.value("category_name", "name"), index)
+            if (id.isBlank()) null else Category(id, item.value("category_name", "name"), index, item.value("is_adult") == "1")
         }
 
     private fun channels(items: List<JsonElement>) = items.mapIndexedNotNull { index, element ->
@@ -118,6 +119,8 @@ class XtreamClient(
             position = index,
             archive = item.value("tv_archive") == "1",
             archiveDays = item.value("tv_archive_duration").toIntOrNull() ?: 0,
+            adult = item.value("is_adult") == "1",
+            categoryIds = (item["category_ids"] as? JsonArray)?.map { it.text() }?.filter { it.isNotBlank() } ?: emptyList(),
         )
     }
 
@@ -127,7 +130,7 @@ class XtreamClient(
         if (id.isBlank()) null else MediaItem(
             id = id, name = item.value("name", "title"), image = item.value("stream_icon", "cover"),
             categoryId = item.value("category_id"), extension = item.value("container_extension").ifBlank { "mp4" },
-            rating = item.value("rating"), position = index,
+            rating = item.value("rating"), position = index, adult = item.value("is_adult") == "1",
         )
     }
 
@@ -137,7 +140,7 @@ class XtreamClient(
         if (id.isBlank()) null else MediaItem(
             id = id, name = item.value("name", "title"), image = item.value("cover", "stream_icon"),
             categoryId = item.value("category_id"), plot = item.value("plot"),
-            rating = item.value("rating"), position = index,
+            rating = item.value("rating"), position = index, adult = item.value("is_adult") == "1",
         )
     }
 

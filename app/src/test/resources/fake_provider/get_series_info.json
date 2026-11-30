@@ -1,0 +1,25 @@
+{
+ "episodes": {
+  "1": [
+   {
+    "container_extension": "mp4",
+    "episode_num": 2,
+    "id": "9001",
+    "info": {},
+    "season": 1,
+    "title": "E2"
+   },
+   {
+    "container_extension": "mp4",
+    "episode_num": 1,
+    "id": "9000",
+    "info": {},
+    "season": 1,
+    "title": "E1"
+   }
+  ]
+ },
+ "info": {
+  "name": "Beach Show"
+ }
+}

@@ -1,0 +1,105 @@
+package app.xtrmeplayer.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
+
+/**
+ * Runs the real sync (client + adult flagging + SQLite + XMLTV import) against the data from
+ * tools/fake_provider.py (exported to src/test/resources/fake_provider; regenerate with
+ * `python3 tools/fake_provider.py --export app/src/test/resources/fake_provider`).
+ * Bodies are gzipped *without* a Content-Encoding header, like the panel that broke login.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FakeProviderSyncTest {
+    private lateinit var context: Context
+    private lateinit var server: MockWebServer
+    private var guideStatus = 200
+
+    private fun fixture(name: String) = javaClass.getResourceAsStream("/fake_provider/$name")!!.readBytes()
+    private fun gzip(bytes: ByteArray) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(bytes) } }.toByteArray()
+
+    @Before fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase("player.db")
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                return when (url.encodedPath) {
+                    "/xmltv.php" ->
+                        if (guideStatus != 200) MockResponse().setResponseCode(guideStatus)
+                        else MockResponse().setBody(Buffer().write(gzip(fixture("xmltv.xml"))))
+                    "/player_api.php" -> {
+                        val file = url.queryParameter("action")?.let { "$it.json" } ?: "account.json"
+                        MockResponse().setBody(Buffer().write(gzip(fixture(file))))
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+        CredentialStore(context).save(Credentials("http://${server.hostName}:${server.port}", "u", "p@ss", "Test/1.0"))
+    }
+
+    @After fun tearDown() { server.shutdown(); PlayerDb.get(context).close(); context.deleteDatabase("player.db") }
+
+    private fun sync() = runBlocking { SyncManager(context).refresh() }
+
+    @Test fun syncsCatalogueAndFlagsAdultTheWayTheAddonDoes() {
+        val counts = sync()
+        val db = PlayerDb.get(context)
+        assertEquals(7, counts.live)
+        // Hidden: "FOR ADULTS 18+" group, the provider's is_adult flag, "XXX" in a name.
+        // Kept: "Adult Swim" cartoons, and a channel that also sits in a second category.
+        assertEquals(listOf("101", "102", "104", "106", "107"), db.channels(hideAdult = true).map { it.id })
+        assertEquals(7, db.channels().size)
+        assertEquals(listOf("1", "2", "4"), db.categories("live", hideAdult = true).map { it.id })
+        assertEquals(listOf("10"), db.categories("vod", hideAdult = true).map { it.id })
+        // "Sexy Beast" is a film, so only the XXX group's title is hidden.
+        assertEquals(listOf("555", "556"), db.media("movies", hideAdult = true).map { it.id })
+    }
+
+    @Test fun zappingListStaysInsideTheOpenedGroup() {
+        sync()
+        val db = PlayerDb.get(context)
+        // The bug: up on the first channel wrapped to the previous channel of the *whole* lineup.
+        assertEquals(listOf("101", "102", "106"), db.channels("1", false, hideAdult = true).map { it.id })
+        assertEquals(listOf("107"), db.channels("2", false, hideAdult = true).map { it.id })
+    }
+
+    @Test fun guideImportReportsWhatMatched() {
+        sync()
+        val db = PlayerDb.get(context)
+        // Two guide channels with 27 programmes each; only channels with a matching guide id count.
+        assertTrue(db.meta("epg_status"), db.meta("epg_status").startsWith("54 programmes, 2 of 7 channels"))
+        assertEquals(2, db.epgMatchedChannels())
+        assertTrue(db.nowNext("news1.uk").isNotEmpty())
+        assertTrue("channels without a guide id have no XMLTV data", db.nowNext("").isEmpty())
+    }
+
+    @Test fun failedGuideNeverLosesTheCatalogue() {
+        guideStatus = 404
+        val counts = sync()
+        val db = PlayerDb.get(context)
+        assertEquals(7, counts.live)
+        assertEquals(7, db.channels().size)
+        assertTrue(db.meta("epg_status"), db.meta("epg_status").startsWith("failed:"))
+    }
+}

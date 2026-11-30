@@ -6,17 +6,17 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 1) {
+class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 2) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(false)
         db.enableWriteAheadLogging()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE categories(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,pos INTEGER NOT NULL,PRIMARY KEY(kind,id))")
-        db.execSQL("CREATE TABLE channels(id TEXT PRIMARY KEY,num INTEGER,name TEXT,logo TEXT,epg_id TEXT,category_id TEXT,pos INTEGER,archive INTEGER DEFAULT 0,archive_days INTEGER DEFAULT 0)")
-        db.execSQL("CREATE TABLE movies(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,extension TEXT,plot TEXT,rating TEXT,pos INTEGER)")
-        db.execSQL("CREATE TABLE series(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,plot TEXT,rating TEXT,pos INTEGER)")
+        db.execSQL("CREATE TABLE categories(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,pos INTEGER NOT NULL,adult INTEGER DEFAULT 0,PRIMARY KEY(kind,id))")
+        db.execSQL("CREATE TABLE channels(id TEXT PRIMARY KEY,num INTEGER,name TEXT,logo TEXT,epg_id TEXT,category_id TEXT,pos INTEGER,archive INTEGER DEFAULT 0,archive_days INTEGER DEFAULT 0,adult INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE movies(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,extension TEXT,plot TEXT,rating TEXT,pos INTEGER,adult INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE series(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,plot TEXT,rating TEXT,pos INTEGER,adult INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE episodes(id TEXT PRIMARY KEY,series_id TEXT,season INTEGER,number INTEGER,title TEXT,extension TEXT,plot TEXT,image TEXT)")
         db.execSQL("CREATE TABLE programmes(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)")
         db.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
@@ -25,7 +25,14 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         createIndexes(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            // Adult flags are filled in by the next catalogue sync.
+            listOf("categories", "channels", "movies", "series").forEach {
+                db.execSQL("ALTER TABLE $it ADD COLUMN adult INTEGER DEFAULT 0")
+            }
+        }
+    }
 
     private fun createIndexes(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX channels_category ON channels(category_id,pos)")
@@ -51,7 +58,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
                     put("id", channel.id); put("num", channel.number); put("name", channel.name)
                     put("logo", channel.logo); put("epg_id", channel.epgId)
                     put("category_id", channel.categoryId); put("pos", channel.position)
-                    put("archive", channel.archive); put("archive_days", channel.archiveDays)
+                    put("archive", channel.archive); put("archive_days", channel.archiveDays); put("adult", channel.adult)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
             }
             movies.forEach { insertMedia(db, "movies", it) }
@@ -65,6 +72,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         items.forEach { category ->
             db.insertWithOnConflict("categories", null, ContentValues().apply {
                 put("kind", kind); put("id", category.id); put("name", category.name); put("pos", category.position)
+                put("adult", category.adult)
             }, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
@@ -73,7 +81,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.insertWithOnConflict(table, null, ContentValues().apply {
             put("id", item.id); put("name", item.name); put("image", item.image)
             put("category_id", item.categoryId); put("plot", item.plot); put("rating", item.rating)
-            put("pos", item.position)
+            put("pos", item.position); put("adult", item.adult)
             if (table == "movies") put("extension", item.extension)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -97,12 +105,9 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
 
     /** [kind] is "live", "vod" or "series". */
     fun categories(kind: String, hideAdult: Boolean = false): List<Category> = readableDatabase.rawQuery(
-        "SELECT id,name,pos FROM categories WHERE kind=? ORDER BY pos", arrayOf(kind)
-    ).use { cursor -> cursor.map { Category(it.string(0), it.string(1), it.int(2)) } }
-        .filterNot { hideAdult && AdultFilter.isAdult(it.name) }
-
-    private fun adultCategoryIds(kind: String): Set<String> =
-        categories(kind).filter { AdultFilter.isAdult(it.name) }.map { it.id }.toSet()
+        "SELECT id,name,pos,adult FROM categories WHERE kind=? ORDER BY pos", arrayOf(kind)
+    ).use { cursor -> cursor.map { Category(it.string(0), it.string(1), it.int(2), it.int(3) != 0) } }
+        .filterNot { hideAdult && it.adult }
 
     fun channels(categoryId: String? = null, favouritesOnly: Boolean = false, hideAdult: Boolean = false): List<Channel> {
         val where = mutableListOf<String>()
@@ -112,9 +117,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         val sql = "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c" +
             (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) + " ORDER BY c.pos"
         val result = readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor -> cursor.map { it.channel() } }
-        if (!hideAdult) return result
-        val hidden = adultCategoryIds("live")
-        return result.filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
+        return if (hideAdult) result.filterNot { it.adult } else result
     }
 
     fun channel(id: String): Channel? = readableDatabase.rawQuery(
@@ -129,9 +132,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
             "SELECT * FROM $table" + (if (filter) " WHERE category_id=?" else "") + " ORDER BY pos",
             if (filter) arrayOf(categoryId) else emptyArray(),
         ).use { cursor -> cursor.map { it.media(table) } }
-        if (!hideAdult) return result
-        val hidden = adultCategoryIds(if (kind == "movies") "vod" else "series")
-        return result.filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
+        return if (hideAdult) result.filterNot { it.adult } else result
     }
 
     fun mediaItem(kind: String, id: String): MediaItem? {
@@ -212,12 +213,13 @@ fun Cursor.string(column: Int) = if (isNull(column)) "" else getString(column)
 fun Cursor.int(column: Int) = if (isNull(column)) 0 else getInt(column)
 private fun Cursor.channel() = Channel(
     string(0), int(1), string(2), string(3), string(4), string(5), int(6),
-    int(7) != 0, int(8), int(9) != 0,
+    int(7) != 0, int(8), favourite = int(10) != 0, adult = int(9) != 0,
 )
 private fun Cursor.media(table: String) = MediaItem(
     id = string(0), name = string(1), image = string(2), categoryId = string(3),
     extension = if (table == "movies") string(4) else "mp4",
     plot = string(if (table == "movies") 5 else 4), rating = string(if (table == "movies") 6 else 5),
     position = int(if (table == "movies") 7 else 6),
+    adult = int(if (table == "movies") 8 else 7) != 0,
 )
 private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), string(3), string(4))
