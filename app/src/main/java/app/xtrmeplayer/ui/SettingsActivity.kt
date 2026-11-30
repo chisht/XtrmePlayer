@@ -8,7 +8,15 @@ import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.BuildInfo
 import app.xtrmeplayer.data.CrashLog
 import app.xtrmeplayer.data.CredentialStore
+import app.xtrmeplayer.data.ConnectionTest
 import app.xtrmeplayer.data.Credentials
+import app.xtrmeplayer.data.PlayerDb
+import app.xtrmeplayer.net.XtreamClient
+import androidx.lifecycle.lifecycleScope
+import android.view.View
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.xtrmeplayer.databinding.ActivitySettingsBinding
 import app.xtrmeplayer.work.SyncWorker
 
@@ -37,10 +45,29 @@ class SettingsActivity : AppCompatActivity() {
             store.clear()
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
+        binding.connTest.setOnClickListener { runConnectionTest() }
         showReport()
         binding.buildInfo.text = BuildInfo.describe(this)
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
+    }
+
+    /** Opens one stream for about a minute and watches whether the provider's connection count moves. */
+    private fun runConnectionTest() {
+        val saved = store.load()
+        if (!saved.configured) return
+        binding.connTest.isEnabled = false
+        binding.connResult.visibility = View.VISIBLE
+        binding.connResult.text = "Close every other player on this account first (other apps, other devices), or the numbers cannot be trusted."
+        lifecycleScope.launch {
+            val channel = withContext(Dispatchers.IO) { PlayerDb.get(this@SettingsActivity).firstChannelId() }
+            val result = if (channel == null) null else try {
+                ConnectionTest(XtreamClient(saved)).run(channel, { binding.connResult.text = it })
+            } catch (e: Exception) { app.xtrmeplayer.data.ConnectionResult(false, "Test could not finish: ${e.message}") }
+            binding.connResult.text = if (result == null) "No channels yet. Press Refresh on the home screen first."
+            else (if (result.passed) "Test passed. " else "Test failed. ") + result.text
+            binding.connTest.isEnabled = true
+        }
     }
 
     private fun showReport() {
