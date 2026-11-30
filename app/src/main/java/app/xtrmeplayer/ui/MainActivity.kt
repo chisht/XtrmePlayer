@@ -20,6 +20,7 @@ import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.databinding.ActivityMainBinding
 import app.xtrmeplayer.work.SyncWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -33,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var categoryId = "*"
     private var categories = listOf<Category>()
     private val prefs by lazy { AppPrefs(this) }
+    private var itemsJob: Job? = null
     private var syncRunning = false
     private var shownThisSync = false
     private var currentTab = 0
@@ -108,6 +110,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectCategory(value: String) {
         categoryId = value
+        // Don't leave the previous group's list on screen while the new one loads: it looked like "all channels again".
+        channelAdapter.submitList(emptyList())
+        mediaAdapter.submitList(emptyList())
         loadItems()
     }
 
@@ -138,7 +143,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadItems() {
-        lifecycleScope.launch {
+        itemsJob?.cancel() // a newer choice wins; an older, slower query must not overwrite it
+        binding.emptyState.text = "Loading…"
+        binding.emptyState.visibility = View.VISIBLE
+        itemsJob = lifecycleScope.launch {
             if (mode == "live") {
                 val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)

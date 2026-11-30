@@ -18,7 +18,16 @@ class SyncManager(context: Context) {
     /** [progress] is told what the sync is doing, in words the home screen can show. */
     suspend fun refresh(includeEpg: Boolean = true, progress: (SyncProgress) -> Unit = {}): CatalogueCounts =
         // The periodic and the manual sync are separate jobs; never let two of them write at the same time.
-        gate.withLock { withContext(Dispatchers.IO) { run(includeEpg, progress) } }
+        gate.withLock {
+            withContext(Dispatchers.IO) {
+                // The update is heavy; on a slow TV box it must not take the CPU away from the screen. The pool thread is
+                // reused, so its priority is put back afterwards.
+                val tid = android.os.Process.myTid()
+                val before = android.os.Process.getThreadPriority(tid)
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                try { run(includeEpg, progress) } finally { android.os.Process.setThreadPriority(tid, before) }
+            }
+        }
 
     private suspend fun run(includeEpg: Boolean, report: (SyncProgress) -> Unit): CatalogueCounts {
         val credentials = store.load()
