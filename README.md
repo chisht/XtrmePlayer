@@ -29,12 +29,30 @@ Install JDK 21 and Android SDK 35, then:
 
 The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions also runs unit tests and uploads a debug APK on every push and pull request. A debug APK is signed with Android's development key and can be installed after enabling installation from unknown sources.
 
-## Download and install the test APK
+## Download and install directly from the web
 
-1. Open the repository's **Actions** tab and select a successful **Android CI** run for this branch or pull request.
-2. Scroll to **Artifacts**, download **XtrmePlayer-debug**, and extract the ZIP. It contains `app-debug.apk`.
-   GitHub requires you to be signed in to download Actions artifacts.
-3. Copy the APK to your Android TV/device using one of these methods:
+**Direct APK:** <https://github.com/chisht/XtrmePlayer/releases/download/latest/XtrmePlayer.apk>
+
+This public URL downloads the installable APK directly—no GitHub sign-in, ZIP extraction, or Actions artifact page is needed. The `latest` prerelease is updated by the **Publish direct APK download** workflow.
+
+### On an Android TV using Downloader
+
+1. Install **Downloader by AFTVnews** from the TV's app store if it is not already installed.
+2. Open Downloader, allow file access when requested, and enter this URL exactly:
+
+   `https://github.com/chisht/XtrmePlayer/releases/download/latest/XtrmePlayer.apk`
+
+   Alternatively, browse to <https://github.com/chisht/XtrmePlayer/releases/latest> and select **XtrmePlayer.apk**.
+3. When the download finishes, select **Install**. If Android asks, allow Downloader to **install unknown apps**, go back, and select **Install** again.
+4. Open **XtrmePlayer** from the TV launcher. You can turn off Downloader's unknown-app permission after installation.
+
+### On a phone/tablet or another TV browser
+
+Open the direct APK link above in the browser. Once downloaded, open the APK notification/file, allow that browser to install unknown apps when Android asks, and select **Install**. Browser download warnings are normal for an APK installed outside an app store; only use this project's official GitHub URL.
+
+### Alternative transfer methods
+
+Copy the APK to your Android TV/device using one of these methods:
    - **USB:** copy it to a USB drive, connect the drive, and open the APK with the TV's file manager.
    - **Send Files to TV:** install that app on both devices, send the APK to the TV, then open it there.
    - **Downloader/browser:** transfer the APK to your device and open the downloaded file from its file manager.
