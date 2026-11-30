@@ -144,8 +144,10 @@ class MainActivity : AppCompatActivity() {
     private fun selectCategory(value: String) {
         categoryId = value
         // Don't leave the previous group's list on screen while the new one loads: it looked like "all channels again".
-        channelAdapter.submitList(emptyList())
-        mediaAdapter.submitList(emptyList())
+        // submitList(null) clears at once. An empty list would be diffed against the old one in the background,
+        // and diffing thousands of rows into a different group takes seconds on a TV, so the old list stayed up.
+        channelAdapter.submitList(null)
+        mediaAdapter.submitList(null)
         loadItems()
     }
 
