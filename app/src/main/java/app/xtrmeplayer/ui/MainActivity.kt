@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.xtrmeplayer.R
+import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.MediaItem
@@ -32,6 +33,9 @@ class MainActivity : AppCompatActivity() {
     private var mode = "live"
     private var categoryId = "*"
     private var categories = listOf<Category>()
+    private val prefs by lazy { AppPrefs(this) }
+    private var currentTab = 0
+    private var restoringTab = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,25 +55,41 @@ class MainActivity : AppCompatActivity() {
         }
         binding.modeTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
+                if (restoringTab) return
                 when (tab.position) {
-                    0 -> selectMode("live")
-                    1 -> startActivity(Intent(this@MainActivity, GuideActivity::class.java))
-                    2 -> selectMode("movies")
-                    3 -> selectMode("series")
+                    0 -> { currentTab = 0; selectMode("live") }
+                    1 -> openGuide()
+                    2 -> { currentTab = 2; selectMode("movies") }
+                    3 -> { currentTab = 3; selectMode("series") }
                 }
             }
             override fun onTabUnselected(tab: TabLayout.Tab) = Unit
             override fun onTabReselected(tab: TabLayout.Tab) {
-                if (tab.position == 1) startActivity(Intent(this@MainActivity, GuideActivity::class.java))
+                if (tab.position == 1) openGuide()
             }
         })
-        loadData()
+        WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
+            val state = infos?.firstOrNull()?.state ?: return@observe
+            when (state) {
+                WorkInfo.State.RUNNING -> binding.status.setText(R.string.updating_detail)
+                WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED -> loadData()
+                else -> Unit
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (::binding.isInitialized) loadData()
+        // Coming back from the guide: put the highlighted tab back on what is actually shown.
+        if (binding.modeTabs.selectedTabPosition != currentTab) {
+            restoringTab = true
+            binding.modeTabs.getTabAt(currentTab)?.select()
+            restoringTab = false
+        }
+        loadData()
     }
+
+    private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
 
     private fun selectMode(value: String) {
         mode = value; categoryId = "*"
@@ -84,7 +104,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadData() {
         lifecycleScope.launch {
             val (loadedCategories, lastSync) = withContext(Dispatchers.IO) {
-                db.categories(mode) to db.lastSync()
+                db.categories(if (mode == "movies") "vod" else mode, prefs.hideAdult) to db.lastSync()
             }
             categories = buildList {
                 if (mode == "live") {
@@ -93,10 +113,12 @@ class MainActivity : AppCompatActivity() {
                 } else add(Category("*", "All", -1))
                 addAll(loadedCategories)
             }
+            if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
+            val guide = withContext(Dispatchers.IO) { db.meta("epg_status") }
             binding.status.text = if (lastSync == 0L) getString(R.string.no_items)
-                else "Updated ${time(lastSync)}  ·  Hold Select on a channel to favourite it"
+                else "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}  ·  Hold Select on a channel to favourite it"
             loadItems()
         }
     }
@@ -104,12 +126,12 @@ class MainActivity : AppCompatActivity() {
     private fun loadItems() {
         lifecycleScope.launch {
             if (mode == "live") {
-                val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav") }
+                val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                 binding.items.adapter = channelAdapter
                 channelAdapter.submitList(channels)
             } else {
-                val media = withContext(Dispatchers.IO) { db.media(mode, categoryId) }
+                val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 5)
                 binding.items.adapter = mediaAdapter
                 mediaAdapter.submitList(media)
@@ -118,7 +140,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playChannel(channel: Channel) {
-        startActivity(PlayerActivity.channelIntent(this, channel.id))
+        startActivity(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"))
     }
 
     private fun toggleFavourite(channel: Channel) {

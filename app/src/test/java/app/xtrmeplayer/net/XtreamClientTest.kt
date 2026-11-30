@@ -72,4 +72,13 @@ class XtreamClientTest {
         server.enqueue(MockResponse().setBody(okio.Buffer().write(gz)))
         assertEquals("1", client.account()["user_info"]!!.jsonObject["auth"].toString())
     }
+
+    @Test fun shortEpgDecodesBase64AndTimestamps() = runBlocking {
+        val title = java.util.Base64.getEncoder().encodeToString("Evening News".toByteArray())
+        server.enqueue(MockResponse().setBody("""{"epg_listings":[{"title":"$title","start_timestamp":"1704110400","stop_timestamp":"1704114000","description":""}]}"""))
+        val listing = client.shortEpg("42")
+        assertEquals("Evening News", listing.single().title)
+        assertEquals(1704110400000L, listing.single().start)
+        assertEquals(1704114000000L, listing.single().stop)
+    }
 }

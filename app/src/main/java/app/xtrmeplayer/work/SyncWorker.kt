@@ -24,7 +24,8 @@ import java.util.concurrent.TimeUnit
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         return try {
-            setForeground(createForegroundInfo())
+            // Android 12+ can refuse a foreground service start; syncing quietly is still fine.
+            try { setForeground(createForegroundInfo()) } catch (_: Exception) {}
             SyncManager(applicationContext).refresh()
             Result.success()
         } catch (e: Exception) {
@@ -51,7 +52,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         private const val CHANNEL_ID = "catalogue_sync"
         private const val NOTIFICATION_ID = 41
         private const val PERIODIC = "periodic-sync"
-        private const val MANUAL = "manual-sync"
+        const val MANUAL = "manual-sync"
 
         fun createChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)

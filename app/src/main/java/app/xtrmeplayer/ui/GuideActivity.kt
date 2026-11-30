@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.xtrmeplayer.R
+import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.Programme
@@ -38,7 +39,7 @@ class GuideActivity : AppCompatActivity() {
         binding.close.setOnClickListener { finish() }
         binding.guideRows.layoutManager = LinearLayoutManager(this)
         lifecycleScope.launch {
-            channels = withContext(Dispatchers.IO) { db.channels() }
+            channels = withContext(Dispatchers.IO) { db.channels(hideAdult = AppPrefs(this@GuideActivity).hideAdult) }
             binding.guideRows.adapter = GuideAdapter()
             buildHeader()
             binding.summary.text = "${channels.size} channels  ·  Select a current programme to watch"
@@ -105,12 +106,11 @@ class GuideActivity : AppCompatActivity() {
                 maxLines = 2
                 setTextColor(Color.WHITE)
                 val current = programme != null && programme.start <= System.currentTimeMillis() && programme.stop > System.currentTimeMillis()
-                setBackgroundColor(resources.getColor(if (current) R.color.current_programme else R.color.programme, theme))
+                setBackgroundResource(if (current) R.drawable.guide_block_current else R.drawable.guide_block)
                 isFocusable = true
                 isClickable = true
-                setOnClickListener { startActivity(PlayerActivity.channelIntent(this@GuideActivity, channel.id)) }
+                setOnClickListener { startActivity(PlayerActivity.channelIntent(this@GuideActivity, channel.id, "*", false)) }
                 setOnFocusChangeListener { v, focused ->
-                    v.alpha = if (focused) .8f else 1f
                     if (focused) binding.summary.text = programme?.let { "${channel.name}  ·  ${time(it.start)}–${time(it.stop)}  ${it.title}" } ?: channel.name
                 }
             }
