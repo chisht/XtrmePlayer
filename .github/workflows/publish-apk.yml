@@ -1,0 +1,51 @@
+name: Publish direct APK download
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-apk
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Configure preinstalled Android SDK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+          cache-read-only: false
+      - name: Test, lint, and assemble
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Verify the signed APK
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk XtrmePlayer.apk
+      - name: Publish the stable direct-download release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
+          COMMIT=$(git rev-parse --short HEAD)
+          gh release view latest >/dev/null 2>&1 || gh release create latest XtrmePlayer.apk \
+            --title "XtrmePlayer latest test build" --prerelease \
+            --notes "Installable Android test build. See the README for setup and testing instructions."
+          gh release upload latest XtrmePlayer.apk --clobber
+          gh release edit latest \
+            --title "XtrmePlayer $VERSION — test build" \
+            --notes "Signed Android 8.0+ test APK from commit $COMMIT. Download **XtrmePlayer.apk** directly in a browser or Downloader, allow installation from that app when Android asks, then install. No account is included. Tests and Android lint passed. See the README for setup and testing instructions."
+          gh release view latest --json url,assets
