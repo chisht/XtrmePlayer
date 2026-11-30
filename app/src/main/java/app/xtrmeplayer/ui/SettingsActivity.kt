@@ -16,13 +16,8 @@ import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.ConnectionGate
 import app.xtrmeplayer.data.ConnectionTest
 import app.xtrmeplayer.data.Credentials
-import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.net.XtreamClient
-import androidx.lifecycle.lifecycleScope
 import android.view.View
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import app.xtrmeplayer.databinding.ActivitySettingsBinding
 import app.xtrmeplayer.work.SyncWorker
 
