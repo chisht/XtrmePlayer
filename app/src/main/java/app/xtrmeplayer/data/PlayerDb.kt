@@ -141,6 +141,8 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         return if (hideAdult) result.filterNot { it.adult } else result
     }
 
+    fun firstChannelId(): String? = readableDatabase.rawQuery("SELECT id FROM channels ORDER BY pos LIMIT 1", null).use { if (it.moveToFirst()) it.getString(0) else null }
+
     fun channel(id: String): Channel? = readableDatabase.rawQuery(
         "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c WHERE c.id=? LIMIT 1",
         arrayOf(id),
