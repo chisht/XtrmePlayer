@@ -110,7 +110,33 @@ class PlayerActivity : AppCompatActivity() {
         player?.playWhenReady = true
     }
 
+    private var seekStreak = 0
+    private var lastSeekAt = 0L
+    private var seekToast: Toast? = null
+
+    /** Movies and episodes: left/right seek, and the step grows the faster you tap (10s, 30s, 1m, 5m, 10m). */
+    private fun seek(direction: Int) {
+        val p = player ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        seekStreak = if (now - lastSeekAt < 1200) seekStreak + 1 else 0
+        lastSeekAt = now
+        val step = longArrayOf(10, 30, 60, 300, 600)[minOf(seekStreak / 2, 4)] * 1000L
+        val duration = if (p.duration > 0) p.duration else Long.MAX_VALUE
+        val target = (p.currentPosition + direction * step).coerceIn(0, duration - 1000)
+        p.seekTo(target)
+        fun fmt(ms: Long) = "%d:%02d:%02d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60)
+        seekToast?.cancel()
+        seekToast = Toast.makeText(this, (if (direction > 0) "\u25B6\u25B6 " else "\u25C0\u25C0 ") + fmt(target) +
+            (if (p.duration > 0) " / " + fmt(p.duration) else ""), Toast.LENGTH_SHORT).also { it.show() }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (channelId == null && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { seek(1); return true }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { seek(-1); return true }
+            }
+        }
         if (channelId != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { playChannel(position - 1); return true }
