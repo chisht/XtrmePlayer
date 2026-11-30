@@ -1,0 +1,22 @@
+[
+ {
+  "category_id": "10",
+  "container_extension": "mkv",
+  "name": "Beach Movie (2021)",
+  "rating": "7.1",
+  "stream_icon": "",
+  "stream_id": 555
+ },
+ {
+  "category_id": "10",
+  "container_extension": "mp4",
+  "name": "Sexy Beast (2000)",
+  "stream_id": 556
+ },
+ {
+  "category_id": "11",
+  "container_extension": "mp4",
+  "name": "Blue film",
+  "stream_id": 557
+ }
+]

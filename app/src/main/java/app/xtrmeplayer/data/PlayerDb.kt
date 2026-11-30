@@ -6,26 +6,45 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 1) {
+class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 3) {
+    // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
+    // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
+    private val writeLock = Any()
+    private val appContext = context.applicationContext
+
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(false)
         db.enableWriteAheadLogging()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE categories(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,pos INTEGER NOT NULL,PRIMARY KEY(kind,id))")
-        db.execSQL("CREATE TABLE channels(id TEXT PRIMARY KEY,num INTEGER,name TEXT,logo TEXT,epg_id TEXT,category_id TEXT,pos INTEGER,archive INTEGER DEFAULT 0,archive_days INTEGER DEFAULT 0)")
-        db.execSQL("CREATE TABLE movies(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,extension TEXT,plot TEXT,rating TEXT,pos INTEGER)")
-        db.execSQL("CREATE TABLE series(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,plot TEXT,rating TEXT,pos INTEGER)")
+        db.execSQL("CREATE TABLE categories(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,pos INTEGER NOT NULL,adult INTEGER DEFAULT 0,PRIMARY KEY(kind,id))")
+        db.execSQL("CREATE TABLE channels(id TEXT PRIMARY KEY,num INTEGER,name TEXT,logo TEXT,epg_id TEXT,category_id TEXT,pos INTEGER,archive INTEGER DEFAULT 0,archive_days INTEGER DEFAULT 0,adult INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE movies(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,extension TEXT,plot TEXT,rating TEXT,pos INTEGER,adult INTEGER DEFAULT 0)")
+        db.execSQL("CREATE TABLE series(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,plot TEXT,rating TEXT,pos INTEGER,adult INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE episodes(id TEXT PRIMARY KEY,series_id TEXT,season INTEGER,number INTEGER,title TEXT,extension TEXT,plot TEXT,image TEXT)")
         db.execSQL("CREATE TABLE programmes(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)")
         db.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
+        db.execSQL("CREATE TABLE epg_names${EPG_NAMES_SCHEMA}")
         db.execSQL("CREATE TABLE favourites(channel_id TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)")
         createIndexes(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onOpen(db: SQLiteDatabase) {
+        // Without WAL, reads wait for a running write: the screen would lag during an update. Say so if that happens.
+        if (!db.isWriteAheadLoggingEnabled) CrashLog.note(appContext, "Database is not in WAL mode: reads can wait for writes")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            // Adult flags are filled in by the next catalogue sync.
+            listOf("categories", "channels", "movies", "series").forEach {
+                db.execSQL("ALTER TABLE $it ADD COLUMN adult INTEGER DEFAULT 0")
+            }
+        }
+        if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS epg_names${EPG_NAMES_SCHEMA}")
+    }
 
     private fun createIndexes(db: SQLiteDatabase) {
         db.execSQL("CREATE INDEX channels_category ON channels(category_id,pos)")
@@ -34,8 +53,14 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.execSQL("CREATE INDEX episodes_series ON episodes(series_id,season,number)")
     }
 
-    @Synchronized
     fun replaceCatalogue(
+        liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
+        channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
+    ) = synchronized(writeLock) {
+        replaceCatalogueLocked(liveCategories, vodCategories, seriesCategories, channels, movies, series)
+    }
+
+    private fun replaceCatalogueLocked(
         liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
         channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
     ) {
@@ -51,7 +76,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
                     put("id", channel.id); put("num", channel.number); put("name", channel.name)
                     put("logo", channel.logo); put("epg_id", channel.epgId)
                     put("category_id", channel.categoryId); put("pos", channel.position)
-                    put("archive", channel.archive); put("archive_days", channel.archiveDays)
+                    put("archive", channel.archive); put("archive_days", channel.archiveDays); put("adult", channel.adult)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
             }
             movies.forEach { insertMedia(db, "movies", it) }
@@ -65,6 +90,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         items.forEach { category ->
             db.insertWithOnConflict("categories", null, ContentValues().apply {
                 put("kind", kind); put("id", category.id); put("name", category.name); put("pos", category.position)
+                put("adult", category.adult)
             }, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
@@ -73,13 +99,16 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.insertWithOnConflict(table, null, ContentValues().apply {
             put("id", item.id); put("name", item.name); put("image", item.image)
             put("category_id", item.categoryId); put("plot", item.plot); put("rating", item.rating)
-            put("pos", item.position)
+            put("pos", item.position); put("adult", item.adult)
             if (table == "movies") put("extension", item.extension)
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    @Synchronized
-    fun replaceEpisodes(seriesId: String, episodes: List<Episode>) {
+    fun replaceEpisodes(seriesId: String, episodes: List<Episode>) = synchronized(writeLock) {
+        replaceEpisodesLocked(seriesId, episodes)
+    }
+
+    private fun replaceEpisodesLocked(seriesId: String, episodes: List<Episode>) {
         val db = writableDatabase
         db.beginTransaction()
         try {
@@ -95,18 +124,21 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         } finally { db.endTransaction() }
     }
 
-    fun categories(kind: String): List<Category> = readableDatabase.rawQuery(
-        "SELECT id,name,pos FROM categories WHERE kind=? ORDER BY pos", arrayOf(kind)
-    ).use { cursor -> cursor.map { Category(it.string(0), it.string(1), it.int(2)) } }
+    /** [kind] is "live", "vod" or "series". */
+    fun categories(kind: String, hideAdult: Boolean = false): List<Category> = readableDatabase.rawQuery(
+        "SELECT id,name,pos,adult FROM categories WHERE kind=? ORDER BY pos", arrayOf(kind)
+    ).use { cursor -> cursor.map { Category(it.string(0), it.string(1), it.int(2), it.int(3) != 0) } }
+        .filterNot { hideAdult && it.adult }
 
-    fun channels(categoryId: String? = null, favouritesOnly: Boolean = false): List<Channel> {
+    fun channels(categoryId: String? = null, favouritesOnly: Boolean = false, hideAdult: Boolean = false): List<Channel> {
         val where = mutableListOf<String>()
         val args = mutableListOf<String>()
         if (!categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
         if (favouritesOnly) where += "EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id)"
         val sql = "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c" +
             (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) + " ORDER BY c.pos"
-        return readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor -> cursor.map { it.channel() } }
+        val result = readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor -> cursor.map { it.channel() } }
+        return if (hideAdult) result.filterNot { it.adult } else result
     }
 
     fun channel(id: String): Channel? = readableDatabase.rawQuery(
@@ -114,13 +146,14 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         arrayOf(id),
     ).use { if (it.moveToFirst()) it.channel() else null }
 
-    fun media(kind: String, categoryId: String? = null): List<MediaItem> {
+    fun media(kind: String, categoryId: String? = null, hideAdult: Boolean = false): List<MediaItem> {
         val table = if (kind == "movies") "movies" else "series"
         val filter = !categoryId.isNullOrBlank() && categoryId != "*"
-        return readableDatabase.rawQuery(
+        val result = readableDatabase.rawQuery(
             "SELECT * FROM $table" + (if (filter) " WHERE category_id=?" else "") + " ORDER BY pos",
             if (filter) arrayOf(categoryId) else emptyArray(),
         ).use { cursor -> cursor.map { it.media(table) } }
+        return if (hideAdult) result.filterNot { it.adult } else result
     }
 
     fun mediaItem(kind: String, id: String): MediaItem? {
@@ -143,6 +176,31 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         return !favourite
     }
 
+    private fun hasProgrammes(key: String): Boolean = key.isNotBlank() && readableDatabase.rawQuery(
+        "SELECT 1 FROM programmes WHERE channel=? LIMIT 1", arrayOf(key),
+    ).use { it.moveToFirst() }
+
+    /**
+     * The XMLTV channel id that holds this channel's guide: its own epg_channel_id when the guide has
+     * data for it, otherwise a guide channel with the same (normalised) display name.
+     */
+    fun epgKey(channel: Channel): String? {
+        val own = channel.epgId.lowercase()
+        if (hasProgrammes(own)) return own
+        val name = epgName(channel.name)
+        if (name.isEmpty()) return null
+        val byName = readableDatabase.rawQuery("SELECT channel FROM epg_names WHERE name=?", arrayOf(name)).use {
+            if (it.moveToFirst()) it.string(0) else null
+        }
+        return byName?.takeIf { hasProgrammes(it) }
+    }
+
+    fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> =
+        epgKey(channel)?.let { nowNext(it, now) } ?: emptyList()
+
+    fun programmes(channel: Channel, from: Long, to: Long): List<Programme> =
+        epgKey(channel)?.let { programmes(it, from, to) } ?: emptyList()
+
     fun nowNext(epgId: String, now: Long = System.currentTimeMillis()): List<Programme> {
         if (epgId.isBlank()) return emptyList()
         return readableDatabase.rawQuery(
@@ -159,6 +217,50 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         ).use { cursor -> cursor.map { it.programme() } }
     }
 
+    /** Channels that have guide data, by their own id or by name. */
+    fun epgMatchedChannels(): Int = channels().count { epgKey(it) != null }
+
+    fun meta(key: String): String = readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
+        if (it.moveToFirst()) it.string(0) else ""
+    }
+
+    // ------------------------------------------------------------------ search
+
+    /** A LIKE pattern for "contains [q]" with the wildcard characters in the text made literal. */
+    private fun containing(q: String) = "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+    fun searchChannels(q: String, hideAdult: Boolean, limit: Int = 200): List<Channel> {
+        if (q.isBlank()) return emptyList()
+        val rows = readableDatabase.rawQuery(
+            "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c " +
+                "WHERE c.name LIKE ? ESCAPE '\\' ORDER BY c.pos LIMIT ?", arrayOf(containing(q), limit.toString()),
+        ).use { cursor -> cursor.map { it.channel() } }
+        return if (hideAdult) rows.filterNot { it.adult } else rows
+    }
+
+    fun searchMedia(kind: String, q: String, hideAdult: Boolean, limit: Int = 200): List<MediaItem> {
+        if (q.isBlank()) return emptyList()
+        val table = if (kind == "movies") "movies" else "series"
+        val rows = readableDatabase.rawQuery(
+            "SELECT * FROM $table WHERE name LIKE ? ESCAPE '\\' ORDER BY pos LIMIT ?", arrayOf(containing(q), limit.toString()),
+        ).use { cursor -> cursor.map { it.media(table) } }
+        return if (hideAdult) rows.filterNot { it.adult } else rows
+    }
+
+    /** Programmes whose title contains [q] and that have not finished yet. `channelId` is the XMLTV channel key. */
+    fun programmesMatching(q: String, from: Long, limit: Int = 400): List<Programme> {
+        if (q.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT channel,start,stop,title,description FROM programmes WHERE title LIKE ? ESCAPE '\\' AND stop>? ORDER BY start LIMIT ?",
+            arrayOf(containing(q), from.toString(), limit.toString()),
+        ).use { cursor -> cursor.map { it.programme() } }
+    }
+
+    /** The normalised display names the XMLTV file gave this guide channel (used to find channels without a guide id). */
+    fun epgNamesFor(channelKey: String): List<String> = readableDatabase.rawQuery(
+        "SELECT name FROM epg_names WHERE channel=?", arrayOf(channelKey.lowercase()),
+    ).use { cursor -> cursor.map { it.string(0) } }
+
     fun programmeCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM programmes", null).use {
         if (it.moveToFirst()) it.getLong(0) else 0
     }
@@ -167,8 +269,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         if (it.moveToFirst()) it.string(0).toLongOrNull() ?: 0 else 0
     }
 
-    @Synchronized
-    fun putMeta(key: String, value: String) = putMeta(writableDatabase, key, value)
+    fun putMeta(key: String, value: String) = synchronized(writeLock) { putMeta(writableDatabase, key, value) }
     private fun putMeta(db: SQLiteDatabase, key: String, value: String) {
         db.insertWithOnConflict("meta", null, ContentValues().apply { put("key", key); put("value", value) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -179,6 +280,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
             instance ?: PlayerDb(context.applicationContext).also { instance = it }
         }
 
+        const val EPG_NAMES_SCHEMA = "(name TEXT PRIMARY KEY,channel TEXT)"
         const val EPG_SCHEMA = "(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)"
     }
 }
@@ -192,12 +294,20 @@ fun Cursor.string(column: Int) = if (isNull(column)) "" else getString(column)
 fun Cursor.int(column: Int) = if (isNull(column)) 0 else getInt(column)
 private fun Cursor.channel() = Channel(
     string(0), int(1), string(2), string(3), string(4), string(5), int(6),
-    int(7) != 0, int(8), int(9) != 0,
+    int(7) != 0, int(8), favourite = int(10) != 0, adult = int(9) != 0,
 )
 private fun Cursor.media(table: String) = MediaItem(
     id = string(0), name = string(1), image = string(2), categoryId = string(3),
     extension = if (table == "movies") string(4) else "mp4",
     plot = string(if (table == "movies") 5 else 4), rating = string(if (table == "movies") 6 else 5),
     position = int(if (table == "movies") 7 else 6),
+    adult = int(if (table == "movies") 8 else 7) != 0,
 )
 private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), string(3), string(4))
+
+/** Normalises a channel name for guide matching: "UK | BBC One HD" and "BBC One" both become "bbcone". */
+fun epgName(raw: String): String {
+    val base = raw.substringAfterLast('|').lowercase()
+        .replace(Regex("""\b(hd|fhd|uhd|4k|sd|hevc|h265|raw|backup)\b"""), " ")
+    return base.filter { it.isLetterOrDigit() }
+}

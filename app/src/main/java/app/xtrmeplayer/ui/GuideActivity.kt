@@ -1,20 +1,19 @@
 package app.xtrmeplayer.ui
 
+import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
-import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
-import android.view.ViewGroup
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.recyclerview.widget.LinearLayoutManager
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import app.xtrmeplayer.R
+import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.Programme
 import app.xtrmeplayer.databinding.ActivityGuideBinding
@@ -22,100 +21,141 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class GuideActivity : AppCompatActivity() {
+/** The TV grid for one group, with the programme details and a mini player along the bottom. */
+class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
     private lateinit var binding: ActivityGuideBinding
+    private lateinit var mini: MiniPlayer
     private val db by lazy { PlayerDb.get(this) }
-    private var channels = listOf<Channel>()
-    private var start = 0L
-    private val slotMs = 30 * 60_000L
-    private val slotWidth by lazy { (220 * resources.displayMetrics.density).toInt() }
+    private val epg by lazy { EpgRepository.get(this) }
+    private val hideAdult by lazy { AppPrefs(this).hideAdult }
+    private var groups = listOf<Category>()
+    private var groupIndex = 0
+    private lateinit var groupAdapter: CategoryAdapter
+    private val closeOnBack = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() = closeGroups() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityGuideBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        start = System.currentTimeMillis() / slotMs * slotMs - slotMs
+        mini = MiniPlayer(this, binding.guideMini, binding.guideMiniHint)
         binding.close.setOnClickListener { finish() }
-        binding.guideRows.layoutManager = LinearLayoutManager(this)
+        binding.groupButton.scaleOnFocus(1.05f)
+        binding.close.scaleOnFocus(1.05f)
+        binding.groupButton.setOnClickListener { openGroups() }
+        groupAdapter = CategoryAdapter { pickGroup(it) }
+        binding.groupList.layoutManager = LinearLayoutManager(this)
+        binding.groupList.adapter = groupAdapter
+        onBackPressedDispatcher.addCallback(this, closeOnBack)
+        binding.grid.bind(lifecycleScope, this) { channel, from, to -> epg.schedule(channel, from, to) }
         lifecycleScope.launch {
-            channels = withContext(Dispatchers.IO) { db.channels() }
-            binding.guideRows.adapter = GuideAdapter()
-            buildHeader()
-            binding.summary.text = "${channels.size} channels  ·  Select a current programme to watch"
-            binding.guideScroll.viewTreeObserver.addOnGlobalLayoutListener {
-                val offset = ((System.currentTimeMillis() - start) / slotMs.toFloat() * slotWidth).toInt() - binding.guideScroll.width / 3
-                binding.guideScroll.scrollTo(offset.coerceAtLeast(0), 0)
-                binding.headerScroll.scrollTo(offset.coerceAtLeast(0), 0)
-            }
-        }
-        binding.guideScroll.viewTreeObserver.addOnScrollChangedListener {
-            binding.headerScroll.scrollTo(binding.guideScroll.scrollX, 0)
-        }
-    }
-
-    private fun buildHeader() {
-        binding.timeHeader.removeAllViews()
-        for (index in 0 until 48) {
-            val view = TextView(this).apply {
-                text = time(start + index * slotMs)
-                width = slotWidth
-                gravity = Gravity.CENTER
-                setTextColor(resources.getColor(R.color.text_secondary, theme))
-                textSize = 14f
-            }
-            binding.timeHeader.addView(view)
-        }
-    }
-
-    inner class GuideAdapter : RecyclerView.Adapter<GuideAdapter.Holder>() {
-        inner class Holder(val root: LinearLayout) : RecyclerView.ViewHolder(root)
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val root = LinearLayout(this@GuideActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (76 * resources.displayMetrics.density).toInt())
-            }
-            return Holder(root)
-        }
-
-        override fun getItemCount() = channels.size
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val channel = channels[position]
-            holder.root.removeAllViews()
-            val end = start + 48 * slotMs
-            val programmes = db.programmes(channel.epgId, start, end)
-            var cursor = start
-            for (programme in programmes) {
-                if (programme.start > cursor) addBlock(holder.root, channel, null, cursor, programme.start)
-                addBlock(holder.root, channel, programme, programme.start.coerceAtLeast(start), programme.stop.coerceAtMost(end))
-                cursor = programme.stop
-            }
-            if (cursor < end) addBlock(holder.root, channel, null, cursor, end)
-        }
-
-        private fun addBlock(parent: LinearLayout, channel: Channel, programme: Programme?, from: Long, to: Long) {
-            if (to <= from) return
-            val duration = (to - from).coerceAtLeast(1)
-            val view = TextView(this@GuideActivity).apply {
-                text = programme?.title ?: channel.name
-                width = (duration / slotMs.toFloat() * slotWidth).toInt().coerceAtLeast(1)
-                height = ViewGroup.LayoutParams.MATCH_PARENT
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(14, 4, 14, 4)
-                textSize = 14f
-                maxLines = 2
-                setTextColor(Color.WHITE)
-                val current = programme != null && programme.start <= System.currentTimeMillis() && programme.stop > System.currentTimeMillis()
-                setBackgroundColor(resources.getColor(if (current) R.color.current_programme else R.color.programme, theme))
-                isFocusable = true
-                isClickable = true
-                setOnClickListener { startActivity(PlayerActivity.channelIntent(this@GuideActivity, channel.id)) }
-                setOnFocusChangeListener { v, focused ->
-                    v.alpha = if (focused) .8f else 1f
-                    if (focused) binding.summary.text = programme?.let { "${channel.name}  ·  ${time(it.start)}–${time(it.stop)}  ${it.title}" } ?: channel.name
+            groups = withContext(Dispatchers.IO) {
+                buildList {
+                    add(Category("*", getString(app.xtrmeplayer.R.string.all_channels), -2))
+                    add(Category("fav", getString(app.xtrmeplayer.R.string.favourites), -1))
+                    addAll(db.categories("live", hideAdult))
                 }
             }
-            val margin = LinearLayout.LayoutParams(view.width, ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = 2 }
-            parent.addView(view, margin)
+            val wanted = intent.getStringExtra(EXTRA_CATEGORY) ?: "*"
+            groupIndex = groups.indexOfFirst { it.id == wanted }.coerceAtLeast(0)
+            loadGroup()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        mini.resume()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        mini.release() // free the connection whenever the guide is left
+    }
+
+    private fun currentGroup(): Category = groups.getOrElse(groupIndex) { Category("*", "", 0) }
+
+    /** The group list slides in from the left: from the button, or by pressing left at the start of a row. */
+    private fun openGroups() {
+        if (groups.isEmpty()) return
+        groupAdapter.selected = currentGroup().id
+        groupAdapter.submitList(groups)
+        val panel = binding.groupPanel
+        panel.visibility = View.VISIBLE
+        panel.translationX = -(panel.width.takeIf { it > 0 } ?: 600).toFloat()
+        panel.animate().translationX(0f).setDuration(150).start()
+        closeOnBack.isEnabled = true
+        binding.groupList.scrollToPosition(groupIndex)
+        binding.groupList.postDelayed({ binding.groupList.findViewHolderForAdapterPosition(groupIndex)?.itemView?.requestFocus() }, 120)
+    }
+
+    private fun closeGroups() {
+        closeOnBack.isEnabled = false
+        val panel = binding.groupPanel
+        panel.animate().translationX(-panel.width.toFloat()).setDuration(120).withEndAction { panel.visibility = View.GONE }.start()
+        binding.grid.requestFocus()
+    }
+
+    private fun pickGroup(group: Category) {
+        val index = groups.indexOfFirst { it.id == group.id }
+        if (index >= 0 && index != groupIndex) { groupIndex = index; loadGroup() }
+        closeGroups()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Right from the group list goes back to the guide.
+        if (binding.groupPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            closeGroups(); return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onLeftEdge() = openGroups()
+
+    private fun loadGroup() {
+        val group = currentGroup()
+        binding.groupButton.text = "${group.name}  ▸"
+        lifecycleScope.launch {
+            val channels = withContext(Dispatchers.IO) { db.channels(group.id, group.id == "fav", hideAdult) }
+            binding.summary.text = "${channels.size} channels"
+            binding.grid.setChannels(channels)
+            if (channels.isEmpty()) {
+                binding.guideTitle.text = "No channels in this group"
+                binding.guideTime.text = group.name
+                binding.guidePlot.text = ""
+            }
+            // Remote users expect to land in the grid, not on a button.
+            binding.grid.requestFocus()
+        }
+    }
+
+    // ------------------------------------------------------------------ grid callbacks
+
+    override fun onSelectionChanged(channel: Channel, programme: Programme?) {
+        val number = if (channel.number > 0) "${channel.number}  " else ""
+        binding.guideTitle.text = programme?.title ?: "No guide information"
+        binding.guideTime.text = number + channel.name + (programme?.let { "  ·  ${time(it.start)}–${time(it.stop)}" } ?: "")
+        binding.guidePlot.text = programme?.description.orEmpty()
+        // Spoken/screen-reader description of the grid, which draws everything itself.
+        binding.grid.contentDescription = "TV guide. ${channel.name}. ${binding.guideTitle.text}"
+    }
+
+    override fun onActivate(channel: Channel, programme: Programme?) {
+        val now = System.currentTimeMillis()
+        if (programme != null && programme.start > now) {
+            Toast.makeText(this, "Starts at ${time(programme.start)}. Select a programme that is on now to watch ${channel.name}.", Toast.LENGTH_LONG).show()
+            return
+        }
+        // Like Live TV: OK plays the channel in the mini player; OK again on the playing channel is full screen.
+        if (mini.active && mini.channel?.id == channel.id) {
+            mini.release()
+            startActivity(PlayerActivity.channelIntent(this, channel.id, currentGroup().id, currentGroup().id == "fav"))
+        } else {
+            mini.play(channel)
+        }
+    }
+
+    companion object {
+        private const val EXTRA_CATEGORY = "category"
+        fun intent(context: Context, categoryId: String) =
+            Intent(context, GuideActivity::class.java).putExtra(EXTRA_CATEGORY, categoryId)
     }
 }

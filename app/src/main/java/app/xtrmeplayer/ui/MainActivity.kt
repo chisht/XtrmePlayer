@@ -2,6 +2,9 @@ package app.xtrmeplayer.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.os.SystemClock
+import app.xtrmeplayer.data.CrashLog
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -11,15 +14,17 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import app.xtrmeplayer.R
+import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
+import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
-import app.xtrmeplayer.data.SyncManager
 import app.xtrmeplayer.databinding.ActivityMainBinding
 import app.xtrmeplayer.work.SyncWorker
-import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,44 +37,104 @@ class MainActivity : AppCompatActivity() {
     private var mode = "live"
     private var categoryId = "*"
     private var categories = listOf<Category>()
+    private val prefs by lazy { AppPrefs(this) }
+    private lateinit var mini: MiniPlayer
+    private lateinit var scheduleAdapter: ProgrammeAdapter
+    private var scheduleJob: Job? = null
+    private var previewJob: Job? = null
+    private var shownChannel: Channel? = null
+    private var visibleChannels = listOf<Channel>()
+    private val epg by lazy { EpgRepository.get(this) }
+    private var itemsJob: Job? = null
+    private var syncRunning = false
+    private var shownThisSync = false
+    private var currentTab = 0
+    private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         categoryAdapter = CategoryAdapter { selectCategory(it.id) }
-        channelAdapter = ChannelAdapter(db, ::playChannel, ::toggleFavourite)
+        mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
+        scheduleAdapter = ProgrammeAdapter { shownChannel?.let(::onChannelClick) }
+        binding.liveSchedule.layoutManager = LinearLayoutManager(this)
+        binding.liveSchedule.adapter = scheduleAdapter
+        channelAdapter = ChannelAdapter(epg, lifecycleScope, ::onChannelClick, ::toggleFavourite, ::onChannelFocused)
         mediaAdapter = MediaAdapter(::openMedia)
         binding.categories.layoutManager = LinearLayoutManager(this)
         binding.categories.adapter = categoryAdapter
         binding.items.layoutManager = LinearLayoutManager(this)
         binding.items.adapter = channelAdapter
         binding.refresh.setOnClickListener { refresh() }
+        binding.search.setOnClickListener { startActivity(SearchActivity.intent(this)) }
         binding.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        listOf(R.string.live_tv, R.string.guide, R.string.movies, R.string.series).forEach {
-            binding.modeTabs.addTab(binding.modeTabs.newTab().setText(it))
-        }
-        binding.modeTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab) {
-                when (tab.position) {
-                    0 -> selectMode("live")
-                    1 -> startActivity(Intent(this@MainActivity, GuideActivity::class.java))
-                    2 -> selectMode("movies")
-                    3 -> selectMode("series")
+        pills.forEachIndexed { index, pill ->
+            pill.scaleOnFocus(1.06f)
+            pill.setOnClickListener {
+                when (index) {
+                    1 -> openGuide()
+                    else -> { currentTab = index; markTab(); selectMode(if (index == 0) "live" else if (index == 2) "movies" else "series") }
                 }
             }
-            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
-            override fun onTabReselected(tab: TabLayout.Tab) {
-                if (tab.position == 1) startActivity(Intent(this@MainActivity, GuideActivity::class.java))
+        }
+        binding.refresh.scaleOnFocus(1.06f); binding.settings.scaleOnFocus(1.06f); binding.search.scaleOnFocus(1.06f)
+        markTab()
+        WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
+            val info = infos?.firstOrNull() ?: return@observe
+            when (info.state) {
+                WorkInfo.State.RUNNING -> {
+                    setSyncing(true, info.progress.getString(SyncWorker.KEY_STAGE) ?: "Starting…")
+                    // The channels are saved long before the guide finishes: show them now, so TV can be watched meanwhile.
+                    if (info.progress.getBoolean(SyncWorker.KEY_READY, false) && !shownThisSync) { shownThisSync = true; loadData() }
+                }
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> setSyncing(true, "Waiting to start…")
+                else -> { setSyncing(false); shownThisSync = false; loadData() }
             }
-        })
-        loadData()
+        }
+    }
+
+    /** One place decides what the Refresh button and the top of the screen say about a running update. */
+    private fun setSyncing(on: Boolean, stage: String = "") {
+        syncRunning = on
+        binding.syncProgress.visibility = if (on) View.VISIBLE else View.GONE
+        binding.refresh.setText(if (on) R.string.updating_button else R.string.refresh)
+        if (on) binding.status.text = stage
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (mode == "live") mini.resume()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        previewJob?.cancel()
+        mini.release() // every open stream counts against the provider's connection limit
     }
 
     override fun onResume() {
         super.onResume()
-        if (::binding.isInitialized) loadData()
+        markTab()
+        loadData()
     }
+
+    /** A slow list load is recorded in Settings > Problem report, so a lagging screen can be reported with numbers. */
+    private fun noteIfSlow(started: Long) {
+        val took = SystemClock.elapsedRealtime() - started
+        if (took > 1500) CrashLog.note(this, "Slow list load: $took ms (mode $mode, group $categoryId, update running: $syncRunning)")
+    }
+
+    private fun updateEmptyState(empty: Boolean) {
+        binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.emptyState.text = if (syncRunning) "Loading your channels. The first download takes a few minutes and nothing can be browsed until the channel list is saved. After that you can watch while the TV guide finishes."
+        else "Nothing here yet. Press Refresh to download your channels."
+    }
+
+    private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
+
+    // The guide opens in the live group being browsed, not the whole lineup.
+    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*"))
 
     private fun selectMode(value: String) {
         mode = value; categoryId = "*"
@@ -78,13 +143,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectCategory(value: String) {
         categoryId = value
+        // Don't leave the previous group's list on screen while the new one loads: it looked like "all channels again".
+        channelAdapter.submitList(emptyList())
+        mediaAdapter.submitList(emptyList())
         loadItems()
     }
 
     private fun loadData() {
         lifecycleScope.launch {
             val (loadedCategories, lastSync) = withContext(Dispatchers.IO) {
-                db.categories(mode) to db.lastSync()
+                db.categories(if (mode == "movies") "vod" else mode, prefs.hideAdult) to db.lastSync()
             }
             categories = buildList {
                 if (mode == "live") {
@@ -93,32 +161,117 @@ class MainActivity : AppCompatActivity() {
                 } else add(Category("*", "All", -1))
                 addAll(loadedCategories)
             }
+            if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
-            binding.status.text = if (lastSync == 0L) getString(R.string.no_items)
-                else "Updated ${time(lastSync)}  ·  Hold Select on a channel to favourite it"
+            val (guide, syncError, warnings) = withContext(Dispatchers.IO) { Triple(db.meta("epg_status"), db.meta("sync_error"), db.meta("sync_warnings")) }
+            if (!syncRunning) binding.status.text = when {
+                syncError.isNotBlank() -> "Last update failed: $syncError  ·  Press Refresh to try again"
+                lastSync == 0L -> getString(R.string.no_items)
+                else -> "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}" +
+                    (if (warnings.isNotBlank()) "  ·  Could not load $warnings" else "  ·  Hold Select on a channel to favourite it")
+            }
             loadItems()
         }
     }
 
     private fun loadItems() {
-        lifecycleScope.launch {
+        itemsJob?.cancel() // a newer choice wins; an older, slower query must not overwrite it
+        binding.emptyState.text = "Loading…"
+        binding.emptyState.visibility = View.VISIBLE
+        val started = SystemClock.elapsedRealtime()
+        itemsJob = lifecycleScope.launch {
             if (mode == "live") {
-                val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav") }
+                val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
+                visibleChannels = channels
+                setLivePanel(true)
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                 binding.items.adapter = channelAdapter
                 channelAdapter.submitList(channels)
+                updateEmptyState(channels.isEmpty())
+                noteIfSlow(started)
             } else {
-                val media = withContext(Dispatchers.IO) { db.media(mode, categoryId) }
-                binding.items.layoutManager = GridLayoutManager(this@MainActivity, 5)
+                setLivePanel(false)
+                val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
+                binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
                 mediaAdapter.submitList(media)
+                updateEmptyState(media.isEmpty())
             }
         }
     }
 
-    private fun playChannel(channel: Channel) {
-        startActivity(PlayerActivity.channelIntent(this, channel.id))
+    /** OK on a channel plays it in the mini player; OK on the one that is already playing goes full screen. */
+    private fun onChannelClick(channel: Channel) {
+        previewJob?.cancel()
+        if (mini.active && mini.channel?.id == channel.id) {
+            mini.release() // hand the connection to the full-screen player
+            startActivity(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"))
+        } else {
+            mini.play(channel)
+            showSchedule(channel)
+        }
+    }
+
+    private fun onChannelFocused(channel: Channel) {
+        showSchedule(channel)
+        previewJob?.cancel()
+        if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
+            previewJob = lifecycleScope.launch { delay(PREVIEW_WAIT_MS); mini.play(channel) }
+        }
+    }
+
+    private fun showSchedule(channel: Channel) {
+        shownChannel = channel
+        binding.liveTitle.text = channel.name
+        scheduleJob?.cancel()
+        scheduleJob = lifecycleScope.launch {
+            delay(150) // skip the work while the user is still scrolling through channels
+            val now = System.currentTimeMillis()
+            val programmes = epg.schedule(channel, now - 60 * 60_000L, now + 12 * 60 * 60_000L)
+            scheduleAdapter.submitList(programmes)
+            binding.liveSub.text = if (programmes.isEmpty()) "No guide information for this channel" else "Now and next  ·  Select to watch"
+        }
+    }
+
+    private fun setLivePanel(live: Boolean) {
+        binding.livePanel.visibility = if (live) View.VISIBLE else View.GONE
+        val end = if (live) 12 else 40
+        binding.items.setPadding(binding.items.paddingLeft, binding.items.paddingTop, (end * resources.displayMetrics.density).toInt(), binding.items.paddingBottom)
+        if (!live) { previewJob?.cancel(); mini.forget() }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (mode == "live" && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_CHANNEL_UP -> { hop(-1); return true }
+                KeyEvent.KEYCODE_CHANNEL_DOWN -> { hop(1); return true }
+                KeyEvent.KEYCODE_PAGE_UP -> { hopGroup(-1); return true }
+                KeyEvent.KEYCODE_PAGE_DOWN -> { hopGroup(1); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Channel up/down: tune the next or previous channel in the list. */
+    private fun hop(step: Int) {
+        val list = visibleChannels
+        if (list.isEmpty()) return
+        val current = list.indexOfFirst { it.id == mini.channel?.id }
+        val next = if (current < 0) 0 else (current + step + list.size) % list.size
+        mini.play(list[next])
+        showSchedule(list[next])
+        binding.items.scrollToPosition(next)
+    }
+
+    /** Page up/down: move to the previous or next group. */
+    private fun hopGroup(step: Int) {
+        if (categories.isEmpty()) return
+        val current = categories.indexOfFirst { it.id == categoryId }.coerceAtLeast(0)
+        val target = categories[(current + step + categories.size) % categories.size]
+        categoryAdapter.selected = target.id
+        categoryAdapter.notifyDataSetChanged()
+        selectCategory(target.id)
     }
 
     private fun toggleFavourite(channel: Channel) {
@@ -135,16 +288,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
-        binding.refresh.isEnabled = false
-        binding.status.setText(R.string.connecting)
-        lifecycleScope.launch {
-            try {
-                val counts = SyncManager(this@MainActivity).refresh()
-                binding.status.text = "${counts.live} channels  ·  ${counts.movies} movies  ·  ${counts.series} series"
-                loadData()
-            } catch (e: Exception) {
-                binding.status.text = e.message ?: "Refresh failed"
-            } finally { binding.refresh.isEnabled = true }
+        if (syncRunning) {
+            Toast.makeText(this, "Already updating - progress is shown at the top", Toast.LENGTH_SHORT).show()
+            return
         }
+        // Run it in the background worker like the automatic update does, so only one update ever runs at a time.
+        SyncWorker.refreshNow(this, replace = false)
+    }
+
+    private companion object {
+        const val PREVIEW_WAIT_MS = 2000L
     }
 }

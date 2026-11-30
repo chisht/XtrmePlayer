@@ -1,0 +1,65 @@
+[
+ {
+  "category_id": "1",
+  "epg_channel_id": "News1.uk",
+  "name": "News One",
+  "num": 1,
+  "stream_icon": "",
+  "stream_id": 101,
+  "tv_archive": 1,
+  "tv_archive_duration": "3"
+ },
+ {
+  "category_id": "1",
+  "category_ids": [
+   1,
+   2
+  ],
+  "epg_channel_id": "sport.max",
+  "name": "Sport \"Max\"",
+  "num": 2,
+  "stream_icon": "",
+  "stream_id": 102
+ },
+ {
+  "category_id": "3",
+  "epg_channel_id": "",
+  "name": "Hot XXX",
+  "num": 3,
+  "stream_icon": "",
+  "stream_id": 103
+ },
+ {
+  "category_id": "4",
+  "epg_channel_id": "",
+  "name": "Cartoons",
+  "num": 4,
+  "stream_icon": "",
+  "stream_id": 104
+ },
+ {
+  "category_id": "1",
+  "epg_channel_id": "",
+  "is_adult": "1",
+  "name": "Flagged",
+  "num": 5,
+  "stream_icon": "",
+  "stream_id": 105
+ },
+ {
+  "category_id": "1",
+  "epg_channel_id": "",
+  "name": "UK | News Two HD",
+  "num": 6,
+  "stream_icon": "",
+  "stream_id": 106
+ },
+ {
+  "category_id": "2",
+  "epg_channel_id": "sport.two",
+  "name": "Sport Two",
+  "num": 7,
+  "stream_icon": "",
+  "stream_id": 107
+ }
+]

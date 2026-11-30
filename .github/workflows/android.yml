@@ -2,6 +2,7 @@ name: Android CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -13,6 +14,11 @@ on:
 
 permissions:
   contents: read
+
+# One run per branch or PR; a newer commit cancels the one it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-and-build:
@@ -60,3 +66,61 @@ jobs:
           name: XtrmePlayer-release-unsigned
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+
+  e2e:
+    name: End-to-end (emulator + fake provider)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Install ffmpeg (test streams and video check)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Configure preinstalled Android SDK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort -V | tail -1)
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+          cache-read-only: false
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+      - name: Start fake provider
+        run: |
+          nohup python3 tools/fake_provider.py --port 8080 > "$GITHUB_WORKSPACE/provider.log" 2>&1 &
+          sleep 2
+          curl -fs "http://127.0.0.1:8080/player_api.php?username=u&password=p@ss" | gunzip | head -c 80
+      - name: Run app against the fake provider in an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PROVIDER_LOG: ${{ github.workspace }}/provider.log
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            python3 tools/e2e.py
+      - name: Upload screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XtrmePlayer-e2e
+          path: |
+            e2e-out/
+            provider.log
+          if-no-files-found: ignore

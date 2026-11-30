@@ -5,16 +5,28 @@ import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.Credentials
 import app.xtrmeplayer.data.Episode
 import app.xtrmeplayer.data.MediaItem
+import app.xtrmeplayer.data.Programme
+import app.xtrmeplayer.data.text
 import app.xtrmeplayer.data.value
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeToSequence
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.io.BufferedInputStream
+import java.io.InputStream
+import java.util.zip.GZIPInputStream
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -33,9 +45,26 @@ class XtreamClient(
     suspend fun liveCategories() = categories("get_live_categories")
     suspend fun vodCategories() = categories("get_vod_categories")
     suspend fun seriesCategories() = categories("get_series_categories")
-    suspend fun liveStreams() = channels(requestArray("get_live_streams"))
-    suspend fun vodStreams() = movies(requestArray("get_vod_streams"))
-    suspend fun series() = series(requestArray("get_series"))
+    suspend fun liveStreams(): List<Channel> = streamObjects("get_live_streams", ::channelFrom)
+    suspend fun vodStreams(): List<MediaItem> = streamObjects("get_vod_streams", ::movieFrom)
+    suspend fun series(): List<MediaItem> = streamObjects("get_series", ::seriesFrom)
+
+    /** Per-channel guide from the provider API; used when the XMLTV guide has nothing for a channel. */
+    suspend fun shortEpg(streamId: String, limit: Int = 4): List<Programme> {
+        val root = request("get_short_epg", mapOf("stream_id" to streamId, "limit" to limit.toString())) as? JsonObject
+            ?: return emptyList()
+        return (root["epg_listings"]?.asArray() ?: emptyList()).mapNotNull { entry ->
+            val item = entry as? JsonObject ?: return@mapNotNull null
+            val start = item.value("start_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            val stop = item.value("stop_timestamp").toLongOrNull()?.times(1000) ?: (start + 30 * 60_000L)
+            val title = decodeText(item.value("title"))
+            if (title.isBlank()) null else Programme(streamId, start, stop, title, decodeText(item.value("description")))
+        }.sortedBy { it.start }
+    }
+
+    private fun decodeText(value: String): String = try {
+        String(java.util.Base64.getMimeDecoder().decode(value), Charsets.UTF_8).trim()
+    } catch (_: IllegalArgumentException) { value.trim() }
 
     suspend fun seriesInfo(seriesId: String): List<Episode> {
         val root = requestObject("get_series_info", mapOf("series_id" to seriesId))
@@ -80,17 +109,14 @@ class XtreamClient(
         .header("Connection", "close")
         .build()
 
-    private suspend fun categories(action: String): List<Category> = requestArray(action)
-        .mapIndexedNotNull { index, element ->
-            val item = element as? JsonObject ?: return@mapIndexedNotNull null
-            val id = item.value("category_id")
-            if (id.isBlank()) null else Category(id, item.value("category_name", "name"), index)
-        }
+    private suspend fun categories(action: String): List<Category> = streamObjects(action) { index, item ->
+        val id = item.value("category_id")
+        if (id.isBlank()) null else Category(id, item.value("category_name", "name"), index, item.value("is_adult") == "1")
+    }
 
-    private fun channels(items: List<JsonElement>) = items.mapIndexedNotNull { index, element ->
-        val item = element as? JsonObject ?: return@mapIndexedNotNull null
+    private fun channelFrom(index: Int, item: JsonObject): Channel? {
         val id = item.value("stream_id")
-        if (id.isBlank()) null else Channel(
+        return if (id.isBlank()) null else Channel(
             id = id,
             number = item.value("num", "stream_id").toIntOrNull() ?: 0,
             name = item.value("name", "title"),
@@ -100,26 +126,26 @@ class XtreamClient(
             position = index,
             archive = item.value("tv_archive") == "1",
             archiveDays = item.value("tv_archive_duration").toIntOrNull() ?: 0,
+            adult = item.value("is_adult") == "1",
+            categoryIds = (item["category_ids"] as? JsonArray)?.map { it.text() }?.filter { it.isNotBlank() } ?: emptyList(),
         )
     }
 
-    private fun movies(items: List<JsonElement>) = items.mapIndexedNotNull { index, element ->
-        val item = element as? JsonObject ?: return@mapIndexedNotNull null
+    private fun movieFrom(index: Int, item: JsonObject): MediaItem? {
         val id = item.value("stream_id")
-        if (id.isBlank()) null else MediaItem(
+        return if (id.isBlank()) null else MediaItem(
             id = id, name = item.value("name", "title"), image = item.value("stream_icon", "cover"),
             categoryId = item.value("category_id"), extension = item.value("container_extension").ifBlank { "mp4" },
-            rating = item.value("rating"), position = index,
+            rating = item.value("rating"), position = index, adult = item.value("is_adult") == "1",
         )
     }
 
-    private fun series(items: List<JsonElement>) = items.mapIndexedNotNull { index, element ->
-        val item = element as? JsonObject ?: return@mapIndexedNotNull null
+    private fun seriesFrom(index: Int, item: JsonObject): MediaItem? {
         val id = item.value("series_id")
-        if (id.isBlank()) null else MediaItem(
+        return if (id.isBlank()) null else MediaItem(
             id = id, name = item.value("name", "title"), image = item.value("cover", "stream_icon"),
             categoryId = item.value("category_id"), plot = item.value("plot"),
-            rating = item.value("rating"), position = index,
+            rating = item.value("rating"), position = index, adult = item.value("is_adult") == "1",
         )
     }
 
@@ -140,25 +166,32 @@ class XtreamClient(
 
     private suspend fun requestArray(action: String): List<JsonElement> = request(action).asArray()
 
-    private suspend fun request(action: String?, extra: Map<String, String> = emptyMap()): JsonElement {
+    private fun apiRequest(action: String?, extra: Map<String, String> = emptyMap()): Request {
         val url = server.newBuilder().addPathSegment("player_api.php")
             .addQueryParameter("username", credentials.username)
             .addQueryParameter("password", credentials.password).apply {
                 if (action != null) addQueryParameter("action", action)
                 extra.forEach(::addQueryParameter)
             }.build()
-        val req = Request.Builder().url(url)
+        return Request.Builder().url(url)
             .header("User-Agent", credentials.userAgent)
             .header("Accept", "*/*")
             .header("Accept-Encoding", "gzip")
             .header("Connection", "close")
             .build()
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            http.newCall(req).execute().use { response ->
-                if (response.code == 401 || response.code == 403) {
-                    throw XtreamException("Access denied (HTTP ${response.code}) — check login or User-Agent")
-                }
-                if (!response.isSuccessful) throw XtreamException("Server returned HTTP ${response.code}")
+    }
+
+    private fun checkStatus(response: Response) {
+        if (response.code == 401 || response.code == 403) {
+            throw XtreamException("Access denied (HTTP ${response.code}) — check login or User-Agent")
+        }
+        if (!response.isSuccessful) throw XtreamException("Server returned HTTP ${response.code}")
+    }
+
+    private suspend fun request(action: String?, extra: Map<String, String> = emptyMap()): JsonElement =
+        withContext(Dispatchers.IO) {
+            http.newCall(apiRequest(action, extra)).execute().use { response ->
+                checkStatus(response)
                 val bytes = response.body?.bytes() ?: throw XtreamException("Server sent an empty response")
                 val text = decodeBody(bytes)
                 if (text.isEmpty()) throw XtreamException("Server sent an empty response")
@@ -169,12 +202,51 @@ class XtreamClient(
                 }
             }
         }
+
+    /**
+     * Reads a big list one item at a time. A provider with tens of thousands of titles answers with tens of megabytes of
+     * JSON; building the whole tree for that ran a TV box out of memory, so each item is turned into a small object and
+     * dropped. A provider that answers with an object keyed by id (not a plain array) falls back to reading it whole.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    private suspend fun <T : Any> streamObjects(action: String, transform: (Int, JsonObject) -> T?): List<T> {
+        val streamed: List<T>? = try {
+            withContext(Dispatchers.IO) {
+                http.newCall(apiRequest(action)).execute().use { response ->
+                    checkStatus(response)
+                    val body = response.body ?: throw XtreamException("Server sent an empty response")
+                    val out = ArrayList<T>()
+                    var index = 0
+                    for (element in json.decodeToSequence(openJsonStream(body.byteStream()), JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED)) {
+                        if (element is JsonObject) transform(index, element)?.let(out::add)
+                        index++
+                    }
+                    out
+                }
+            }
+        } catch (e: SerializationException) { null } catch (e: IllegalArgumentException) { null }
+        if (streamed != null) return streamed
+        return requestArray(action).mapIndexedNotNull { index, element -> (element as? JsonObject)?.let { transform(index, it) } }
+    }
+
+    /** Undoes gzip that OkHttp left alone (we set Accept-Encoding ourselves) and skips a UTF-8 byte-order mark. */
+    private fun openJsonStream(raw: InputStream): InputStream {
+        val buffered = BufferedInputStream(raw, 64 * 1024)
+        buffered.mark(4)
+        val first = buffered.read()
+        val second = buffered.read()
+        buffered.reset()
+        val stream = if (first == 0x1f && second == 0x8b) BufferedInputStream(GZIPInputStream(buffered), 64 * 1024) else buffered
+        stream.mark(4)
+        val bom = intArrayOf(stream.read(), stream.read(), stream.read())
+        if (!(bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF)) stream.reset()
+        return stream
     }
 
     private fun mediaUrl(kind: String, id: String, extension: String): String {
         val user = URLEncoder.encode(credentials.username, "UTF-8").replace("+", "%20")
         val pass = URLEncoder.encode(credentials.password, "UTF-8").replace("+", "%20")
-        return "$server/$kind/$user/$pass/$id.$extension"
+        return "${server.toString().trimEnd('/')}/$kind/$user/$pass/$id.$extension"
     }
 
     companion object {

@@ -1,0 +1,470 @@
+#!/usr/bin/env python3
+"""End-to-end test: drives the installed XtrmePlayer through an emulator against tools/fake_provider.py.
+
+CI runs this inside an emulator (see .github/workflows/android.yml). Needs `adb` on PATH, the debug APK
+installed, the fake provider listening on 0.0.0.0:8080 (the emulator reaches the host as 10.0.2.2) and its
+request log in $PROVIDER_LOG. It checks what is actually on screen (uiautomator dump), what the player
+asked the provider for, and that decoded video really reaches the display. Screenshots and screen dumps
+go to ./e2e-out for the CI artifact.
+"""
+import os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+
+PKG = "app.xtrmeplayer"
+OUT = "e2e-out"
+LOG = os.environ.get("PROVIDER_LOG", "provider.log")
+os.makedirs(OUT, exist_ok=True)
+failures = []
+shot_no = 0
+
+
+def adb(*args, check=True, text=True, timeout=60):
+    return subprocess.run(["adb", *args], capture_output=True, text=text, check=check, timeout=timeout).stdout
+
+
+def shell(*args, **kw):
+    return adb("shell", *args, **kw)
+
+
+def screenshot(name):
+    global shot_no
+    shot_no += 1
+    path = os.path.join(OUT, "%02d-%s.png" % (shot_no, name))
+    with open(path, "wb") as f:
+        f.write(adb("exec-out", "screencap", "-p", text=False))
+    return path
+
+
+def dump():
+    for _ in range(4):
+        shell("uiautomator", "dump", "/sdcard/ui.xml", check=False)
+        xml = adb("exec-out", "cat", "/sdcard/ui.xml", check=False)
+        if xml.strip().startswith("<?xml"):
+            return ET.fromstring(xml)
+        time.sleep(1)
+    return ET.fromstring("<hierarchy/>")
+
+
+def nodes(root=None):
+    return list((root if root is not None else dump()).iter("node"))
+
+
+def texts(root=None):
+    return [n.get("text", "") for n in nodes(root) if n.get("text")]
+
+
+def rid(n):
+    return n.get("resource-id", "").replace(PKG + ":id/", "")
+
+
+def find(root, rid_=None, text=None, contains=None):
+    for n in nodes(root):
+        if rid_ and rid(n) != rid_:
+            continue
+        if text is not None and n.get("text") != text:
+            continue
+        if contains is not None and contains.lower() not in n.get("text", "").lower():
+            continue
+        return n
+    return None
+
+
+def center(n):
+    l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+    return (l + r) // 2, (t + b) // 2
+
+
+class Abort(Exception):
+    pass
+
+
+def tap(n):
+    if n is None:
+        raise Abort("tried to tap an element that is not on screen")
+    x, y = center(n)
+    shell("input", "tap", str(x), str(y))
+
+
+def screen_size():
+    m = re.search(r"(\d+)x(\d+)", shell("wm", "size", check=False))
+    return (int(m.group(1)), int(m.group(2))) if m else (1920, 1080)
+
+
+def hide_keyboard():
+    """The soft keyboard covers the lower half of a TV-sized screen; BACK only dismisses it when it is up."""
+    if "mInputShown=true" in shell("dumpsys", "input_method", check=False):
+        key(4)
+        time.sleep(0.7)
+
+
+def describe(limit=70):
+    """One line per visible element (id, text, bounds, clickable) - what a screenshot would have shown."""
+    lines = []
+    for n in nodes():
+        if rid(n) or n.get("text"):
+            lines.append("  %-18s %-34r %s%s" % (rid(n), n.get("text", "")[:34], n.get("bounds"), " click" if n.get("clickable") == "true" else ""))
+    return "\n".join(lines[:limit])
+
+
+def reveal(rid_, tries=6, text=None):
+    """Find an element, scrolling the page up until it comes into view (off-screen nodes are not in the dump)."""
+    w, h = screen_size()
+    for _ in range(tries):
+        root = dump()
+        n = find(root, rid_)
+        if n is None and text is not None:
+            n = find(root, text=text)
+        if n is not None:
+            return n
+        shell("input", "swipe", str(w // 2), str(int(h * .75)), str(w // 2), str(int(h * .25)), "300")
+        time.sleep(0.6)
+    return None
+
+
+def key(code):
+    shell("input", "keyevent", str(code))
+
+
+def wait_for(description, predicate, timeout=60, interval=1.5):
+    end = time.time() + timeout
+    last = None
+    while time.time() < end:
+        root = dump()
+        last = predicate(root)
+        # An ElementTree node with no children is falsy, so compare explicitly.
+        if last is not None and last is not False:
+            return root, last
+        time.sleep(interval)
+    return None, None
+
+
+def check(name, ok, detail=""):
+    print(("PASS  " if ok else "FAIL  ") + name + (("  -- " + detail) if detail and not ok else ""), flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def provider_log():
+    try:
+        return open(LOG).read()
+    except OSError:
+        return ""
+
+
+def diagnostics(title):
+    """Evidence for a failed step: what the provider was asked for and what the app logged."""
+    print("---- diagnostics: %s ----" % title)
+    lines = [l for l in provider_log().splitlines() if "/live/" in l or "player_api" in l]
+    print("provider requests (last 12):\n  " + "\n  ".join(lines[-12:]))
+    out = shell("logcat", "-d", check=False)
+    keep = [l for l in out.splitlines() if re.search(r"PlayerActivity|ExoPlayer|AndroidRuntime|FATAL", l, re.I) and "uiautomator" not in l]
+    focus = [l.strip() for l in shell("dumpsys", "window", "displays", check=False).splitlines() if "mCurrentFocus" in l or "mFocusedApp" in l]
+    print("window focus: " + " | ".join(focus[:3]))
+    print("app log (last 25):\n  " + "\n  ".join(keep[-25:]))
+    print("---- end diagnostics ----", flush=True)
+
+
+def save_dump(name):
+    with open(os.path.join(OUT, name + ".txt"), "w") as f:
+        f.write("\n".join(texts()))
+
+
+def video_brightness(path, crop=None):
+    """Average luma of part of a screenshot, via ffmpeg; the test card is bright, black is ~16.
+    `crop` is a uiautomator bounds string like "[10,20][300,200]"; by default the upper half of the screen."""
+    if crop:
+        l, t, r, b = map(int, re.findall(r"\d+", crop))
+        region = "crop=%d:%d:%d:%d" % (r - l, b - t, l, t)
+    else:
+        region = "crop=iw:ih/2:0:0"
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vf", region + ",signalstats,metadata=print", "-f", "null", "-"],
+                       capture_output=True, text=True)
+    m = re.search(r"YAVG=([\d.]+)", r.stderr)
+    return float(m.group(1)) if m else -1.0
+
+
+def run():
+    # ---------------------------------------------------------------- setup / login
+    shell("settings", "put", "global", "window_animation_scale", "0", check=False)
+    shell("settings", "put", "global", "transition_animation_scale", "0", check=False)
+    shell("settings", "put", "global", "animator_duration_scale", "0", check=False)
+    shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
+    shell("am", "start", "-n", PKG + "/.ui.SetupActivity")
+    root, _ = wait_for("setup screen", lambda r: find(r, "server"), 30)
+    check("setup screen opens", root is not None)
+    screenshot("setup")
+
+    for field, value in (("server", "http://10.0.2.2:8080"), ("username", "u"), ("password", "p@ss")):
+        tap(reveal(field))
+        shell("input", "text", value.replace(" ", "%s"))
+        hide_keyboard()
+    shell("input", "keyevent", "111", check=False)  # dismiss IME if one showed
+    screenshot("setup-filled")
+    tap(reveal("connect", text="Save & connect"))
+
+    root, _ = wait_for("home with channels", lambda r: find(r, "title", text="News One"), 120)
+    check("login succeeds and the channel list loads", root is not None, "; ".join(texts())[:300])
+    time.sleep(3)  # let the guide import and the status line settle
+    root = dump()
+    screenshot("home")
+    save_dump("home")
+    seen = texts(root)
+
+    # ---------------------------------------------------------------- adult hiding (the add-on's rules)
+    check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
+    check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in seen)
+    check("adult group is not listed", not any("ADULTS" in t for t in seen))
+
+    # ---------------------------------------------------------------- guide status and now/next
+    status = next((t for t in seen if t.startswith("Updated")), "")
+    check("guide status reports 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
+    check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
+    check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
+    # Sport Two is the only channel in "Sports" and the XMLTV has nothing for it.
+    tap(find(dump(), "title", text="Sports"))
+    root, _ = wait_for("provider fallback", lambda r: any("Live now on 107" in t for t in texts(r)), 30)
+    check("channel with no guide data falls back to the provider's own listing", root is not None, "; ".join(texts())[:300])
+    screenshot("home-sports-fallback")
+
+    # ---------------------------------------------------------------- zapping stays in the group
+    tap(find(dump(), "title", text="News"))
+    time.sleep(2)
+    root = dump()
+    names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
+    check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
+    # First OK on a channel plays it in the mini player beside the list; OK again goes full screen.
+    tap(find(root, "title", text="News One"))
+    end = time.time() + 25
+    while time.time() < end and "/live/u/p%40ss/101.ts" not in provider_log():
+        time.sleep(1)
+    time.sleep(6)
+    root = dump()
+    frame = find(root, "miniFrame")
+    mini_shot = screenshot("mini-player")
+    mini_luma = video_brightness(mini_shot, crop=frame.get("bounds") if frame is not None else None)
+    check("the mini player plays live video beside the channel list",
+          "/live/u/p%40ss/101.ts" in provider_log() and mini_luma > 40, "mean luma %.1f, frame %s" % (mini_luma, frame is not None))
+    check("the selected channel's schedule is shown beside the mini player", any("News1.uk show" in t for t in texts(root)))
+    tap(find(root, "title", text="News One"))
+    root, _ = wait_for("player", lambda r: find(r, "playerView"), 30)
+    check("pressing OK on the playing channel goes full screen", root is not None)
+    time.sleep(6)
+    shot = screenshot("player-101")
+    brightness = video_brightness(shot)
+    check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
+    def zapped_to_106():
+        return "/live/u/p%40ss/106.ts" in provider_log()
+
+    def wait_zap(seconds):
+        end = time.time() + seconds
+        while time.time() < end and not zapped_to_106():
+            time.sleep(1)
+        return zapped_to_106()
+
+    # 1. `input keyevent` injects a *keyboard-only* source. Informational: a real remote's arrow keys normally
+    #    carry both keyboard and D-pad sources, which is what step 2 sends.
+    key(19)
+    by_keyboard = wait_zap(8)
+    print("info  UP injected as a keyboard-only source zapped to 106: %s" % by_keyboard)
+    if not by_keyboard:
+        diagnostics("keyboard-source UP did not request channel 106")
+        # 2. the arrow key as a D-pad device sends it
+        shell("input", "dpad", "keyevent", "19", check=False)
+        wait_zap(20)
+    zapped = zapped_to_106()
+    check("channel up from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
+    if not zapped:
+        diagnostics("channel up did not request channel 106")
+        key(166)  # KEYCODE_CHANNEL_UP
+        print("info  CHANNEL_UP zapped to 106: %s" % wait_zap(12))
+    overlay = find(dump(), "channelTitle")
+    print("info  overlay text: %s" % (overlay.get("text") if overlay is not None else "(already hidden)"))
+    screenshot("player-106")
+    time.sleep(4)
+    log = provider_log()
+    check("player requested channel 101 and 106", "/live/u/p%40ss/101.ts" in log and "/live/u/p%40ss/106.ts" in log)
+    bad = [i for i in ("103", "105", "104", "107") if f"/live/u/p%40ss/{i}.ts" in log]
+    check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
+    resumed = shell("dumpsys", "activity", "activities", check=False)
+    check("player activity is on screen", "PlayerActivity" in resumed)
+    key(4)  # back
+    time.sleep(1)
+
+    # ---------------------------------------------------------------- guide screen (grid + mini player)
+    root, _ = wait_for("home again", lambda r: find(r, "tabGuide"), 15)
+    tap(find(root, "tabGuide"))
+    root, _ = wait_for("guide", lambda r: find(r, "guideTime", contains="News One") is not None and find(r, "guideTitle", contains="show") is not None, 25)
+    check("guide opens on the first channel of the group with its current programme", root is not None, "; ".join(texts())[:300])
+    screenshot("guide")
+    save_dump("guide")
+    group_button = find(root, "groupButton") if root is not None else None
+    check("guide opens in the group that was being browsed (News), not the whole lineup",
+          group_button is not None and "News" in group_button.get("text", ""), group_button.get("text", "") if group_button is not None else "no group button")
+    # moving around the grid
+    key(20)  # DOWN: next channel
+    root, _ = wait_for("next channel", lambda r: find(r, "guideTime", contains="Sport") is not None, 15)
+    check("moving down the grid selects the next channel", root is not None, "; ".join(texts())[:300])
+    before = find(root, "guideTitle").get("text") if root is not None and find(root, "guideTitle") is not None else ""
+    key(22)  # RIGHT: next programme
+    root, _ = wait_for("next programme", lambda r: find(r, "guideTitle") is not None and find(r, "guideTitle").get("text") != before, 15)
+    check("moving right selects the next programme", root is not None, before)
+    key(21)  # LEFT: back to the programme that is on now
+    time.sleep(1.5)
+    key(23)  # OK on a programme that is on now: plays that channel in the mini player
+    end = time.time() + 25
+    while time.time() < end and "/live/u/p%40ss/102.ts" not in provider_log():
+        time.sleep(1)
+    time.sleep(6)
+    root = dump()
+    mini_frame = find(root, "guideMiniFrame")
+    guide_shot = screenshot("guide-mini-player")
+    guide_luma = video_brightness(guide_shot, crop=mini_frame.get("bounds") if mini_frame is not None else None)
+    check("OK on a programme plays its channel in the guide's mini player",
+          "/live/u/p%40ss/102.ts" in provider_log() and guide_luma > 40, "mean luma %.1f, frame %s" % (guide_luma, mini_frame is not None))
+    # Left at the start of a row slides the group list in from the left.
+    for _ in range(12):
+        key(21)
+        time.sleep(0.5)
+        if find(dump(), "title", text="Sports") is not None:
+            break
+    root = dump()
+    check("pressing left at the start of the row opens the group list", find(root, "title", text="Sports") is not None, "; ".join(texts(root))[:200])
+    screenshot("guide-groups")
+    tap(find(root, "title", text="Sports"))
+    root, _ = wait_for("sport two row", lambda r: find(r, "guideTitle", contains="Live now on 107") is not None, 25)
+    check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
+    screenshot("guide-provider-listing")
+    key(4)
+    time.sleep(1)
+
+    # ---------------------------------------------------------------- movies and series
+    # Reported on a real TV: movie groups were listed but opening one showed nothing, and there was no series.
+    root, _ = wait_for("home", lambda r: find(r, "tabMovies"), 15)
+    tap(find(root, "tabMovies"))
+    root, _ = wait_for("movie groups", lambda r: find(r, "title", text="Action"), 20)
+    check("movie groups are listed", root is not None, "; ".join(texts())[:300])
+    if root is not None:
+        tap(find(root, "title", text="Action"))
+        root, _ = wait_for("movies", lambda r: find(r, "title", text="Beach Movie (2021)") is not None, 20)
+        check("opening a movie group lists its movies", root is not None, "; ".join(texts())[:300])
+        shown = texts(root) if root is not None else []
+        check("a film called 'Sexy Beast' is not treated as adult", "Sexy Beast (2000)" in shown)
+        check("movies in an adult group stay hidden", "Blue film" not in shown)
+        screenshot("movies")
+    nav = dump()
+    series_tab = find(nav, "tabSeries")
+    movies_tab = find(nav, "tabMovies")
+    def tab_width(n):
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        return r - l
+    check("every tab fits on screen (the Series tab was once squeezed out of the top bar)",
+          series_tab is not None and movies_tab is not None and tab_width(series_tab) > 100 and tab_width(movies_tab) > 100,
+          "series=%s movies=%s" % (series_tab.get("bounds") if series_tab is not None else None, movies_tab.get("bounds") if movies_tab is not None else None))
+    tap(series_tab)
+    root, _ = wait_for("series", lambda r: find(r, "title", text="Beach Show"), 20)
+    check("series are listed", root is not None, "; ".join(texts())[:300])
+    screenshot("series")
+    tap(find(dump(), "tabLive"))
+    time.sleep(2)
+
+    # ---------------------------------------------------------------- search
+    def clear_query():
+        tap(find(dump(), "query"))
+        key(123)  # move to end
+        shell("input", "keyevent", *(["67"] * 24))  # backspace
+
+    root, _ = wait_for("home", lambda r: find(r, "search"), 15)
+    tap(find(root, "search"))
+    root, _ = wait_for("search screen", lambda r: find(r, "query"), 15)
+    check("search screen opens", root is not None)
+    tap(find(root, "query"))
+    shell("input", "text", "news")
+    root, _ = wait_for("channel hit", lambda r: find(r, "resultTitle", contains="News One") is not None, 20)
+    check("searching 'news' finds channels", root is not None, "; ".join(texts())[:300])
+    screenshot("search-channels")
+    clear_query()
+    shell("input", "text", "beach")
+    root, _ = wait_for("movie and series hits", lambda r: find(r, "resultTitle", contains="Beach Movie") is not None and find(r, "resultTitle", contains="Beach Show") is not None, 20)
+    check("searching 'beach' finds a movie and a series", root is not None, "; ".join(texts())[:300])
+    clear_query()
+    shell("input", "text", "xxx")
+    time.sleep(3)
+    check("search never lists adult channels", find(dump(), "resultTitle", contains="Hot XXX") is None)
+    # programme search in the TV guide
+    # Switch to the guide search and make sure the tab really is selected before typing (a tap can land while the
+    # keyboard is still animating away; a wrong mode would silently search movies instead of programmes).
+    for _ in range(4):
+        hide_keyboard()
+        tap(find(dump(), "searchGuide"))
+        time.sleep(1.5)
+        pill = find(dump(), "searchGuide")
+        if pill is not None and pill.get("selected") == "true":
+            break
+    pill = find(dump(), "searchGuide")
+    check("the TV guide search tab is selected", pill is not None and pill.get("selected") == "true",
+          "pill: %s" % (pill.attrib if pill is not None else None))
+    clear_query()
+    shell("input", "text", "show")
+    root, _ = wait_for("programme hits", lambda r: find(r, "headerText", contains="On now") is not None, 25)
+    check("guide search lists programmes that are on now", root is not None, "; ".join(texts())[:300])
+    check("guide search lists programmes coming up", root is not None and find(root, "headerText", contains="Coming up") is not None or
+          any("Coming up" in t for t in texts()))
+    screenshot("search-guide")
+    hide_keyboard()
+    key(4)
+    time.sleep(1)
+
+    # ---------------------------------------------------------------- settings: adult toggle
+    root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
+    tap(find(root, "settings"))
+    root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
+    screenshot("settings")
+    check("settings shows the problem report section", reveal("problemReport") is not None)
+    # Android only updates an app in place when it is signed with the same key. The key in the repository must be
+    # the one on the installed build, or every release would need an uninstall first.
+    expected = ""
+    try:
+        listing = subprocess.run(["keytool", "-list", "-v", "-keystore", "app/debug.keystore", "-storepass", "android"],
+                                 capture_output=True, text=True).stdout
+        m = re.search(r"SHA256:\s*((?:[0-9A-F]{2}:){7})", listing)
+        expected = m.group(1).rstrip(":") if m else ""
+    except Exception:
+        pass
+    build = reveal("buildInfo")
+    info_text = build.get("text", "") if build is not None else ""
+    print("info  build line: %s  (expected key %s)" % (info_text, expected))
+    check("the installed build is signed with the repository's fixed key (so updates install in place)",
+          bool(expected) and ("signing key " + expected) in info_text, info_text)
+    tap(reveal("hideAdult"))
+    time.sleep(1)
+    screenshot("settings-toggled")
+    tap(reveal("close"))
+    # The News group is still selected from the zapping test, so open the adult group that should now be listed.
+    root, _ = wait_for("adult group listed", lambda r: find(r, "title", contains="ADULTS"), 30)
+    check("turning the setting off lists the adult group again", root is not None, "; ".join(texts())[:300])
+    if root is not None:
+        tap(find(root, "title", contains="ADULTS"))
+        root, _ = wait_for("adult channel listed", lambda r: "Hot XXX" in texts(r), 20)
+        check("and its channels", root is not None, "; ".join(texts())[:300])
+    screenshot("home-adult-shown")
+    crashes = [l for l in shell("logcat", "-d", "-b", "crash", check=False).splitlines() if PKG in l]
+    check("app did not crash", not crashes, "\n".join(crashes[:5]))
+    with open(os.path.join(OUT, "logcat.txt"), "w") as f:
+        f.write(shell("logcat", "-d", check=False))
+
+
+try:
+    run()
+except Abort as e:
+    check("script reached every screen", False, str(e))
+    try:
+        screenshot("aborted")
+        save_dump("aborted")
+        print("screen at abort:\n" + describe())
+    except Exception:
+        pass
+except Exception as e:  # keep the artifact useful whatever goes wrong
+    check("script ran to the end", False, repr(e))
+
+print("\n%d check(s) failed" % len(failures) if failures else "\nall checks passed")
+sys.exit(1 if failures else 0)
