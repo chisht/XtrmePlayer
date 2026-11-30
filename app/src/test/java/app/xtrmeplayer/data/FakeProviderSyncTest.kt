@@ -34,6 +34,16 @@ class FakeProviderSyncTest {
     private var failMovies = false
 
     private fun fixture(name: String) = javaClass.getResourceAsStream("/fake_provider/$name")!!.readBytes()
+
+    /** The fixture's programmes are dated 2099; move them to around now so they fall inside the import window. */
+    private fun currentGuide(): ByteArray {
+        val fmt = java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        val base = fmt.parse("20991231210000")!!.time
+        val start = System.currentTimeMillis() - 3 * 3_600_000L
+        return Regex("""(start|stop)="(\d{14}) \+0000"""").replace(String(fixture("xmltv.xml"))) {
+            """${it.groupValues[1]}="${fmt.format(java.util.Date(start + fmt.parse(it.groupValues[2])!!.time - base))} +0000""""
+        }.toByteArray()
+    }
     private fun gzip(bytes: ByteArray) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(bytes) } }.toByteArray()
 
     @Before fun setUp() {
@@ -46,7 +56,7 @@ class FakeProviderSyncTest {
                 return when (url.encodedPath) {
                     "/xmltv.php" ->
                         if (guideStatus != 200) MockResponse().setResponseCode(guideStatus)
-                        else MockResponse().setBody(Buffer().write(gzip(fixture("xmltv.xml"))))
+                        else MockResponse().setBody(Buffer().write(gzip(currentGuide())))
                     "/player_api.php" -> if (failMovies && url.queryParameter("action") == "get_vod_streams") {
                         MockResponse().setResponseCode(500)
                     } else {
