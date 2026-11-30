@@ -1,13 +1,16 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="20dp">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:orientation="horizontal" android:gravity="center_vertical">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false" android:background="@color/background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="84dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="40dp" android:paddingEnd="40dp">
         <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/guide" android:textSize="28sp" android:textStyle="bold" android:textColor="@color/text_primary" />
+        <TextView android:id="@+id/summary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="24dp" android:textColor="@color/text_muted" android:textSize="14sp" />
         <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="Back" />
     </LinearLayout>
-    <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="8dp" android:textColor="@color/text_secondary" />
-    <HorizontalScrollView android:id="@+id/headerScroll" android:layout_width="match_parent" android:layout_height="48dp" android:scrollbars="none" android:focusable="false">
-        <LinearLayout android:id="@+id/timeHeader" android:layout_width="wrap_content" android:layout_height="match_parent" android:orientation="horizontal" />
-    </HorizontalScrollView>
-    <HorizontalScrollView android:id="@+id/guideScroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
-        <androidx.recyclerview.widget.RecyclerView android:id="@+id/guideRows" android:layout_width="wrap_content" android:layout_height="match_parent" android:nestedScrollingEnabled="false" />
-    </HorizontalScrollView>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:clipChildren="false">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/guideChannels" android:layout_width="560dp" android:layout_height="match_parent" android:paddingStart="40dp" android:paddingEnd="16dp" android:paddingTop="6dp" android:paddingBottom="24dp" android:clipToPadding="false" android:clipChildren="false" />
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="40dp" android:paddingBottom="24dp">
+            <TextView android:id="@+id/scheduleTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="24sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+            <TextView android:id="@+id/scheduleSub" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:layout_marginBottom="14dp" android:textColor="@color/text_muted" android:textSize="14sp" />
+            <TextView android:id="@+id/scheduleEmpty" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_secondary" android:textSize="16sp" android:visibility="gone" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/schedule" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:clipChildren="false" android:paddingTop="4dp" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

@@ -87,11 +87,18 @@ class FakeProviderSyncTest {
     @Test fun guideImportReportsWhatMatched() {
         sync()
         val db = PlayerDb.get(context)
-        // Two guide channels with 27 programmes each; only channels with a matching guide id count.
-        assertTrue(db.meta("epg_status"), db.meta("epg_status").startsWith("54 programmes, 2 of 7 channels"))
-        assertEquals(2, db.epgMatchedChannels())
-        assertTrue(db.nowNext("news1.uk").isNotEmpty())
-        assertTrue("channels without a guide id have no XMLTV data", db.nowNext("").isEmpty())
+        // Three guide channels with 27 programmes each. Two match by guide id; "UK | News Two HD" has no
+        // guide id and is matched through its display name. "Sport Two" has no guide data at all.
+        assertTrue(db.meta("epg_status"), db.meta("epg_status").startsWith("81 programmes, 3 of 7 channels"))
+        assertEquals(3, db.epgMatchedChannels())
+        val byId = db.channels().first { it.id == "101" }
+        val byName = db.channels().first { it.id == "106" }
+        val none = db.channels().first { it.id == "107" }
+        assertEquals("news1.uk", db.epgKey(byId))
+        assertEquals("news2.uk", db.epgKey(byName))
+        assertTrue(db.nowNext(byName).isNotEmpty())
+        assertEquals(null, db.epgKey(none))
+        assertTrue(db.nowNext(none).isEmpty())
     }
 
     @Test fun failedGuideNeverLosesTheCatalogue() {

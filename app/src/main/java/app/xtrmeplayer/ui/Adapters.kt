@@ -1,18 +1,23 @@
 package app.xtrmeplayer.ui
 
+import android.graphics.Typeface
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.xtrmeplayer.R
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.MediaItem
-import app.xtrmeplayer.data.PlayerDb
+import app.xtrmeplayer.data.Programme
 import app.xtrmeplayer.databinding.RowCategoryBinding
 import app.xtrmeplayer.databinding.RowChannelBinding
 import app.xtrmeplayer.databinding.RowMediaBinding
+import app.xtrmeplayer.databinding.RowProgrammeBinding
 import coil.load
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,13 +27,14 @@ class CategoryAdapter(private val onClick: (Category) -> Unit) : ListAdapter<Cat
     { old, new -> old.id == new.id }, { old, new -> old == new },
 )) {
     var selected = "*"
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(RowCategoryBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        Holder(RowCategoryBinding.inflate(LayoutInflater.from(parent.context), parent, false)).also { it.itemView.scaleOnFocus(1.03f) }
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
         holder.binding.title.text = item.name
         val isSelected = item.id == selected
         holder.itemView.isSelected = isSelected
-        holder.binding.title.setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        holder.binding.title.setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
         holder.itemView.setOnClickListener {
             val previous = currentList.indexOfFirst { it.id == selected }
             selected = item.id
@@ -41,31 +47,63 @@ class CategoryAdapter(private val onClick: (Category) -> Unit) : ListAdapter<Cat
 }
 
 class ChannelAdapter(
-    private val db: PlayerDb,
+    private val epg: EpgRepository,
+    private val scope: LifecycleCoroutineScope,
     private val onClick: (Channel) -> Unit,
-    private val onLongClick: (Channel) -> Unit,
+    private val onLongClick: (Channel) -> Unit = {},
+    private val onFocused: ((Channel) -> Unit)? = null,
 ) : ListAdapter<Channel, ChannelAdapter.Holder>(diff<Channel>({ a, b -> a.id == b.id }, { a, b -> a == b })) {
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(RowChannelBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        Holder(RowChannelBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
-        holder.binding.number.text = if (item.number > 0) item.number.toString() else ""
-        holder.binding.title.text = item.name
-        holder.binding.logo.load(item.logo) { placeholder(R.drawable.poster_placeholder); error(R.drawable.poster_placeholder); crossfade(true) }
-        holder.binding.favourite.text = if (item.favourite) "★" else ""
-        val programmes = db.nowNext(item.epgId)
-        holder.binding.programme.text = programmes.firstOrNull()?.let {
-            "${time(it.start)}  ${it.title}"
-        } ?: "No programme information"
+        val b = holder.binding
+        b.number.text = if (item.number > 0) item.number.toString() else ""
+        b.title.text = item.name
+        b.logo.load(item.logo) { placeholder(R.drawable.logo_tile); error(R.drawable.logo_tile); crossfade(true) }
+        b.favourite.text = if (item.favourite) "★" else ""
+        bindProgramme(holder, item)
+        // Channels the XMLTV guide knows nothing about: ask the provider once, then refresh just this row.
+        epg.request(scope, item) {
+            val index = currentList.indexOfFirst { it.id == item.id }
+            if (index >= 0) notifyItemChanged(index, PAYLOAD_EPG)
+        }
         holder.itemView.setOnClickListener { onClick(item) }
         holder.itemView.setOnLongClickListener { onLongClick(item); true }
+        holder.itemView.scaleOnFocus { _, focused -> if (focused) onFocused?.invoke(item) }
     }
+
+    override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_EPG)) bindProgramme(holder, getItem(position)) else super.onBindViewHolder(holder, position, payloads)
+    }
+
+    private fun bindProgramme(holder: Holder, item: Channel) {
+        val b = holder.binding
+        val now = System.currentTimeMillis()
+        val current = epg.nowNext(item, now).firstOrNull()
+        if (current == null) {
+            b.programme.text = "No programme information"
+            b.programme.setTextColor(b.programme.resources.getColor(R.color.text_muted, null))
+            b.progress.visibility = View.INVISIBLE
+        } else {
+            b.programme.text = "${time(current.start)}  ${current.title}"
+            b.programme.setTextColor(b.programme.resources.getColor(R.color.text_secondary, null))
+            val live = current.start <= now
+            b.progress.visibility = if (live) View.VISIBLE else View.INVISIBLE
+            b.progress.progress = progressPercent(current, now)
+        }
+    }
+
     class Holder(val binding: RowChannelBinding) : RecyclerView.ViewHolder(binding.root)
+    private companion object { const val PAYLOAD_EPG = "epg" }
 }
 
 class MediaAdapter(private val onClick: (MediaItem) -> Unit) : ListAdapter<MediaItem, MediaAdapter.Holder>(diff<MediaItem>(
     { a, b -> a.id == b.id }, { a, b -> a == b },
 )) {
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(RowMediaBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        Holder(RowMediaBinding.inflate(LayoutInflater.from(parent.context), parent, false)).also { it.itemView.scaleOnFocus(1.06f) }
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
         holder.binding.title.text = item.name
@@ -75,7 +113,36 @@ class MediaAdapter(private val onClick: (MediaItem) -> Unit) : ListAdapter<Media
     class Holder(val binding: RowMediaBinding) : RecyclerView.ViewHolder(binding.root)
 }
 
+/** One programme in the guide's schedule pane. */
+class ProgrammeAdapter(private val onClick: (Programme) -> Unit) : ListAdapter<Programme, ProgrammeAdapter.Holder>(diff<Programme>(
+    { a, b -> a.start == b.start && a.channelId == b.channelId }, { a, b -> a == b },
+)) {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        Holder(RowProgrammeBinding.inflate(LayoutInflater.from(parent.context), parent, false)).also { it.itemView.scaleOnFocus(1.02f) }
+    override fun onBindViewHolder(holder: Holder, position: Int) {
+        val p = getItem(position)
+        val b = holder.binding
+        val now = System.currentTimeMillis()
+        val live = p.start <= now && p.stop > now
+        b.time.text = "${time(p.start)} – ${time(p.stop)}"
+        b.title.text = p.title
+        b.description.text = p.description
+        b.description.visibility = if (p.description.isBlank()) View.GONE else View.VISIBLE
+        b.nowBadge.visibility = if (live) View.VISIBLE else View.GONE
+        b.progress.visibility = if (live) View.VISIBLE else View.GONE
+        b.progress.progress = progressPercent(p, now)
+        holder.itemView.isSelected = live
+        holder.itemView.setOnClickListener { onClick(p) }
+    }
+    class Holder(val binding: RowProgrammeBinding) : RecyclerView.ViewHolder(binding.root)
+}
+
 fun time(timestamp: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+fun progressPercent(p: Programme, now: Long): Int {
+    val length = (p.stop - p.start).coerceAtLeast(1)
+    return (((now - p.start) * 100) / length).toInt().coerceIn(0, 100)
+}
 
 private fun <T> diff(id: (T, T) -> Boolean, same: (T, T) -> Boolean) = object : DiffUtil.ItemCallback<T>() {
     override fun areItemsTheSame(oldItem: T & Any, newItem: T & Any) = id(oldItem, newItem)

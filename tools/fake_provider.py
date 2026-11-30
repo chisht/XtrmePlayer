@@ -43,7 +43,7 @@ LIVE = [
     {"num": 3, "name": "Hot XXX", "stream_id": 103, "stream_icon": "", "epg_channel_id": "", "category_id": "3"},
     {"num": 4, "name": "Cartoons", "stream_id": 104, "stream_icon": "", "epg_channel_id": "", "category_id": "4"},
     {"num": 5, "name": "Flagged", "stream_id": 105, "stream_icon": "", "epg_channel_id": "", "category_id": "1", "is_adult": "1"},
-    {"num": 6, "name": "News Two (no guide id)", "stream_id": 106, "stream_icon": "", "epg_channel_id": "", "category_id": "1"},
+    {"num": 6, "name": "UK | News Two HD", "stream_id": 106, "stream_icon": "", "epg_channel_id": "", "category_id": "1"},
     {"num": 7, "name": "Sport Two", "stream_id": 107, "stream_icon": "", "epg_channel_id": "sport.two", "category_id": "2"},
 ]
 VOD_CATEGORIES = [{"category_id": "10", "category_name": "Action"}, {"category_id": "11", "category_name": "XXX Movies"}]
@@ -60,16 +60,17 @@ SERIES_INFO = {"info": {"name": "Beach Show"}, "episodes": {"1": [
 ACCOUNT = {"user_info": {"username": "u", "auth": 1, "status": "Active", "exp_date": "1900000000",
                          "active_cons": "0", "max_connections": "2", "allowed_output_formats": ["ts", "m3u8"]},
            "server_info": {"timezone": "Europe/London"}}
-# Channels that have guide data. News Two / Sport Two intentionally have none in the XMLTV,
-# so the app has to fall back to get_short_epg for them.
-XMLTV_CHANNELS = ("News1.uk", "sport.max")
+# News Two has no epg_channel_id, so it can only be matched by display name; Sport Two has no
+# guide data at all, so the app has to fall back to get_short_epg for it.
+XMLTV_CHANNELS = ("News1.uk", "sport.max", "news2.uk")
+XMLTV_NAMES = {"news2.uk": "News Two"}  # matched to "UK | News Two HD" by name only
 
 
 def xmltv(base=None):
     base = base or NOW
     out = ['<?xml version="1.0" encoding="UTF-8"?><tv>']
     for ch in XMLTV_CHANNELS:
-        out.append('<channel id="%s"><display-name>%s</display-name></channel>' % (ch, ch))
+        out.append('<channel id="%s"><display-name>%s</display-name></channel>' % (ch, XMLTV_NAMES.get(ch, ch)))
         for h in range(-3, 24):
             s, e = base + h * 3600, base + h * 3600 + 3600
             out.append('<programme start="%s +0000" stop="%s +0000" channel="%s"><title>%s show %d</title><desc>Desc &amp; more</desc></programme>'

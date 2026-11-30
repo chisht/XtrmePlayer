@@ -52,10 +52,13 @@ class XmlTvImporter(private val db: PlayerDb) {
         val sqlite = db.writableDatabase
         sqlite.execSQL("DROP TABLE IF EXISTS programmes_new")
         sqlite.execSQL("CREATE TABLE programmes_new${PlayerDb.EPG_SCHEMA}")
+        sqlite.execSQL("DROP TABLE IF EXISTS epg_names_new")
+        sqlite.execSQL("CREATE TABLE epg_names_new${PlayerDb.EPG_NAMES_SCHEMA}")
         var count = 0
         sqlite.beginTransaction()
         try {
             var channel = ""
+            var xmlChannelId = ""
             var start = 0L
             var stop = 0L
             var title = ""
@@ -64,6 +67,13 @@ class XmlTvImporter(private val db: PlayerDb) {
             while (event != XmlPullParser.END_DOCUMENT) {
                 when (event) {
                     XmlPullParser.START_TAG -> when (parser.name) {
+                        "channel" -> xmlChannelId = (parser.getAttributeValue(null, "id") ?: "").trim().lowercase()
+                        "display-name" -> if (xmlChannelId.isNotEmpty()) {
+                            val key = epgName(parser.nextText())
+                            if (key.isNotEmpty()) sqlite.insertWithOnConflict("epg_names_new", null, ContentValues().apply {
+                                put("name", key); put("channel", xmlChannelId)
+                            }, SQLiteDatabase.CONFLICT_IGNORE)
+                        }
                         "programme" -> {
                             channel = (parser.getAttributeValue(null, "channel") ?: "").trim().lowercase()
                             start = XmlTvTime.parse(parser.getAttributeValue(null, "start")) ?: 0
@@ -73,7 +83,9 @@ class XmlTvImporter(private val db: PlayerDb) {
                         "title" -> if (start != 0L) title = parser.nextText().trim()
                         "desc" -> if (start != 0L) description = parser.nextText().trim()
                     }
-                    XmlPullParser.END_TAG -> if (parser.name == "programme") {
+                    XmlPullParser.END_TAG -> if (parser.name == "channel") {
+                        xmlChannelId = ""
+                    } else if (parser.name == "programme") {
                         if (channel.isNotEmpty() && start > 0) {
                             if (stop <= start) stop = start + 30 * 60_000L
                             if (stop >= now - 24 * 60 * 60_000L) {
@@ -93,6 +105,8 @@ class XmlTvImporter(private val db: PlayerDb) {
             if (count == 0) throw XtreamException("The guide file contained no current programmes")
             sqlite.execSQL("DROP TABLE programmes")
             sqlite.execSQL("ALTER TABLE programmes_new RENAME TO programmes")
+            sqlite.execSQL("DROP TABLE epg_names")
+            sqlite.execSQL("ALTER TABLE epg_names_new RENAME TO epg_names")
             sqlite.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
             db.putMeta("epg_sync", System.currentTimeMillis().toString())
             sqlite.setTransactionSuccessful()
@@ -106,6 +120,7 @@ class XmlTvImporter(private val db: PlayerDb) {
             if (count == 0) {
                 try { sqlite.execSQL("DROP TABLE IF EXISTS programmes_new") } catch (_: Exception) {}
             }
+            try { sqlite.execSQL("DROP TABLE IF EXISTS epg_names_new") } catch (_: Exception) {}
         }
         return count
     }
