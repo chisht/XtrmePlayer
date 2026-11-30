@@ -26,11 +26,24 @@ class SyncManager(context: Context) {
         progress("Downloading channels…")
         val liveCategories = AdultFilter.categories(client.liveCategories())
         val channels = AdultFilter.channels(client.liveStreams(), liveCategories)
-        progress("Downloading movies and series…")
-        val vodCategories = AdultFilter.categories(runCatching { client.vodCategories() }.getOrDefault(emptyList()))
-        val movies = AdultFilter.media(runCatching { client.vodStreams() }.getOrDefault(emptyList()), vodCategories)
-        val seriesCategories = AdultFilter.categories(runCatching { client.seriesCategories() }.getOrDefault(emptyList()))
-        val series = AdultFilter.media(runCatching { client.series() }.getOrDefault(emptyList()), seriesCategories)
+        // Movies and series are optional (a live-only account has none), but a failure must be said, not hidden:
+        // a quiet empty list looked exactly like "this provider has no movies".
+        val warnings = mutableListOf<String>()
+        suspend fun <T> optional(what: String, load: suspend () -> List<T>): List<T> = try {
+            load()
+        } catch (e: Throwable) {
+            val reason = e.message ?: e.javaClass.simpleName
+            CrashLog.note(appContext, "Could not load $what", e)
+            warnings += "$what: $reason"
+            emptyList()
+        }
+        progress("Downloading movie groups…")
+        val vodCategories = AdultFilter.categories(optional("movie groups") { client.vodCategories() })
+        progress("Downloading movies…")
+        val movies = AdultFilter.media(optional("movies") { client.vodStreams() }, vodCategories)
+        progress("Downloading series…")
+        val seriesCategories = AdultFilter.categories(optional("series groups") { client.seriesCategories() })
+        val series = AdultFilter.media(optional("series") { client.series() }, seriesCategories)
         progress("Saving ${channels.size} channels, ${movies.size} movies, ${series.size} series…")
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
         if (includeEpg) {
@@ -52,6 +65,7 @@ class SyncManager(context: Context) {
             db.putMeta("epg_status", status)
         }
         db.putMeta("sync_error", "")
+        db.putMeta("sync_warnings", warnings.joinToString("; "))
         return CatalogueCounts(channels.size, movies.size, series.size)
     }
 

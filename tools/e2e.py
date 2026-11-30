@@ -296,6 +296,27 @@ def run():
     key(4)
     time.sleep(1)
 
+    # ---------------------------------------------------------------- movies and series
+    # Reported on a real TV: movie groups were listed but opening one showed nothing, and there was no series.
+    root, _ = wait_for("home", lambda r: find(r, "tabMovies"), 15)
+    tap(find(root, "tabMovies"))
+    root, _ = wait_for("movie groups", lambda r: find(r, "title", text="Action"), 20)
+    check("movie groups are listed", root is not None, "; ".join(texts())[:300])
+    if root is not None:
+        tap(find(root, "title", text="Action"))
+        root, _ = wait_for("movies", lambda r: find(r, "title", text="Beach Movie (2021)") is not None, 20)
+        check("opening a movie group lists its movies", root is not None, "; ".join(texts())[:300])
+        shown = texts(root) if root is not None else []
+        check("a film called 'Sexy Beast' is not treated as adult", "Sexy Beast (2000)" in shown)
+        check("movies in an adult group stay hidden", "Blue film" not in shown)
+        screenshot("movies")
+    tap(find(dump(), "tabSeries"))
+    root, _ = wait_for("series", lambda r: find(r, "title", text="Beach Show"), 20)
+    check("series are listed", root is not None, "; ".join(texts())[:300])
+    screenshot("series")
+    tap(find(dump(), "tabLive"))
+    time.sleep(2)
+
     # ---------------------------------------------------------------- settings: adult toggle
     root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
     tap(find(root, "settings"))

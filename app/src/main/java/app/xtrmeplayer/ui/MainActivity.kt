@@ -115,11 +115,12 @@ class MainActivity : AppCompatActivity() {
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
-            val (guide, syncError) = withContext(Dispatchers.IO) { db.meta("epg_status") to db.meta("sync_error") }
+            val (guide, syncError, warnings) = withContext(Dispatchers.IO) { Triple(db.meta("epg_status"), db.meta("sync_error"), db.meta("sync_warnings")) }
             if (!syncRunning) binding.status.text = when {
                 syncError.isNotBlank() -> "Last update failed: $syncError  ·  Press Refresh to try again"
                 lastSync == 0L -> getString(R.string.no_items)
-                else -> "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}  ·  Hold Select on a channel to favourite it"
+                else -> "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}" +
+                    (if (warnings.isNotBlank()) "  ·  Could not load $warnings" else "  ·  Hold Select on a channel to favourite it")
             }
             loadItems()
         }
