@@ -13,13 +13,13 @@ import androidx.work.WorkManager
 import app.xtrmeplayer.R
 import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
+import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.SyncManager
 import app.xtrmeplayer.databinding.ActivityMainBinding
 import app.xtrmeplayer.work.SyncWorker
-import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,14 +35,14 @@ class MainActivity : AppCompatActivity() {
     private var categories = listOf<Category>()
     private val prefs by lazy { AppPrefs(this) }
     private var currentTab = 0
-    private var restoringTab = false
+    private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         categoryAdapter = CategoryAdapter { selectCategory(it.id) }
-        channelAdapter = ChannelAdapter(db, ::playChannel, ::toggleFavourite)
+        channelAdapter = ChannelAdapter(EpgRepository.get(this), lifecycleScope, ::playChannel, ::toggleFavourite)
         mediaAdapter = MediaAdapter(::openMedia)
         binding.categories.layoutManager = LinearLayoutManager(this)
         binding.categories.adapter = categoryAdapter
@@ -50,24 +50,17 @@ class MainActivity : AppCompatActivity() {
         binding.items.adapter = channelAdapter
         binding.refresh.setOnClickListener { refresh() }
         binding.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        listOf(R.string.live_tv, R.string.guide, R.string.movies, R.string.series).forEach {
-            binding.modeTabs.addTab(binding.modeTabs.newTab().setText(it))
-        }
-        binding.modeTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab) {
-                if (restoringTab) return
-                when (tab.position) {
-                    0 -> { currentTab = 0; selectMode("live") }
+        pills.forEachIndexed { index, pill ->
+            pill.scaleOnFocus(1.06f)
+            pill.setOnClickListener {
+                when (index) {
                     1 -> openGuide()
-                    2 -> { currentTab = 2; selectMode("movies") }
-                    3 -> { currentTab = 3; selectMode("series") }
+                    else -> { currentTab = index; markTab(); selectMode(if (index == 0) "live" else if (index == 2) "movies" else "series") }
                 }
             }
-            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
-            override fun onTabReselected(tab: TabLayout.Tab) {
-                if (tab.position == 1) openGuide()
-            }
-        })
+        }
+        binding.refresh.scaleOnFocus(1.06f); binding.settings.scaleOnFocus(1.06f)
+        markTab()
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
             val state = infos?.firstOrNull()?.state ?: return@observe
             when (state) {
@@ -80,14 +73,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Coming back from the guide: put the highlighted tab back on what is actually shown.
-        if (binding.modeTabs.selectedTabPosition != currentTab) {
-            restoringTab = true
-            binding.modeTabs.getTabAt(currentTab)?.select()
-            restoringTab = false
-        }
+        markTab()
         loadData()
     }
+
+    private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
     private fun openGuide() = startActivity(Intent(this, GuideActivity::class.java))
 
@@ -132,7 +122,7 @@ class MainActivity : AppCompatActivity() {
                 channelAdapter.submitList(channels)
             } else {
                 val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
-                binding.items.layoutManager = GridLayoutManager(this@MainActivity, 5)
+                binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
                 mediaAdapter.submitList(media)
             }

@@ -20,7 +20,9 @@ import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.PlayerDb
-import app.xtrmeplayer.data.Programme
+import app.xtrmeplayer.R
+import app.xtrmeplayer.data.EpgRepository
+import coil.load
 import app.xtrmeplayer.databinding.ActivityPlayerBinding
 import app.xtrmeplayer.net.XtreamClient
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
     private val db by lazy { PlayerDb.get(this) }
+    private val epg by lazy { EpgRepository.get(this) }
     private val client by lazy { XtreamClient(CredentialStore(this).load()) }
 
     /** The list the user opened the player from; channel up/down zaps inside it, never outside. */
@@ -136,6 +139,9 @@ class PlayerActivity : AppCompatActivity() {
         play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
         binding.programmeTitle.text = ""
+        binding.nextTitle.text = ""
+        binding.programmeProgress.visibility = View.INVISIBLE
+        binding.channelLogo.load(channel.logo) { placeholder(R.drawable.logo_tile); error(R.drawable.logo_tile) }
         showOverlay()
         showProgramme(channel)
     }
@@ -143,16 +149,15 @@ class PlayerActivity : AppCompatActivity() {
     private fun showProgramme(channel: Channel) {
         epgJob?.cancel()
         epgJob = lifecycleScope.launch {
-            val fromGuide = withContext(Dispatchers.IO) { db.nowNext(channel.epgId) }
-            // No XMLTV data for this channel: ask the provider for its own now/next listing.
-            val listing = fromGuide.ifEmpty {
-                try { client.shortEpg(channel.id, 3).filter { it.stop > System.currentTimeMillis() } }
-                catch (_: Exception) { emptyList<Programme>() }
+            val now = System.currentTimeMillis()
+            val listing = epg.nowNext(channel, now).ifEmpty {
+                epg.schedule(channel, now, now + 6 * 60 * 60_000L).take(2)
             }
-            binding.programmeTitle.text = listing.firstOrNull()?.let { now ->
-                val next = listing.getOrNull(1)?.let { "   ›  ${time(it.start)}  ${it.title}" } ?: ""
-                "${time(now.start)}  ${now.title}$next"
-            } ?: "No programme information"
+            val current = listing.firstOrNull()
+            binding.programmeTitle.text = current?.let { "${time(it.start)}  ${it.title}" } ?: "No programme information"
+            binding.programmeProgress.visibility = if (current != null && current.start <= now) View.VISIBLE else View.INVISIBLE
+            current?.let { binding.programmeProgress.progress = progressPercent(it, now) }
+            binding.nextTitle.text = listing.getOrNull(1)?.let { "Next  ${time(it.start)}  ${it.title}" } ?: ""
         }
     }
 

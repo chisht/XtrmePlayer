@@ -33,4 +33,11 @@ class AdultFilterTest {
         ), categories)
         assertEquals(listOf(false, true, true, true, false, true), channels.map { it.adult })
     }
+
+    @Test fun guideNamesIgnoreCountryPrefixAndQualityTags() {
+        assertEquals("bbcone", epgName("UK | BBC One HD"))
+        assertEquals("bbcone", epgName("BBC One"))
+        assertEquals("skysports1", epgName("SKY SPORTS 1 FHD"))
+        assertEquals("cnn", epgName("US| CNN 4K"))
+    }
 }

@@ -6,7 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 2) {
+class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 3) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(false)
         db.enableWriteAheadLogging()
@@ -20,6 +20,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.execSQL("CREATE TABLE episodes(id TEXT PRIMARY KEY,series_id TEXT,season INTEGER,number INTEGER,title TEXT,extension TEXT,plot TEXT,image TEXT)")
         db.execSQL("CREATE TABLE programmes(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)")
         db.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
+        db.execSQL("CREATE TABLE epg_names${EPG_NAMES_SCHEMA}")
         db.execSQL("CREATE TABLE favourites(channel_id TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)")
         createIndexes(db)
@@ -32,6 +33,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
                 db.execSQL("ALTER TABLE $it ADD COLUMN adult INTEGER DEFAULT 0")
             }
         }
+        if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS epg_names${EPG_NAMES_SCHEMA}")
     }
 
     private fun createIndexes(db: SQLiteDatabase) {
@@ -155,6 +157,31 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         return !favourite
     }
 
+    private fun hasProgrammes(key: String): Boolean = key.isNotBlank() && readableDatabase.rawQuery(
+        "SELECT 1 FROM programmes WHERE channel=? LIMIT 1", arrayOf(key),
+    ).use { it.moveToFirst() }
+
+    /**
+     * The XMLTV channel id that holds this channel's guide: its own epg_channel_id when the guide has
+     * data for it, otherwise a guide channel with the same (normalised) display name.
+     */
+    fun epgKey(channel: Channel): String? {
+        val own = channel.epgId.lowercase()
+        if (hasProgrammes(own)) return own
+        val name = epgName(channel.name)
+        if (name.isEmpty()) return null
+        val byName = readableDatabase.rawQuery("SELECT channel FROM epg_names WHERE name=?", arrayOf(name)).use {
+            if (it.moveToFirst()) it.string(0) else null
+        }
+        return byName?.takeIf { hasProgrammes(it) }
+    }
+
+    fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> =
+        epgKey(channel)?.let { nowNext(it, now) } ?: emptyList()
+
+    fun programmes(channel: Channel, from: Long, to: Long): List<Programme> =
+        epgKey(channel)?.let { programmes(it, from, to) } ?: emptyList()
+
     fun nowNext(epgId: String, now: Long = System.currentTimeMillis()): List<Programme> {
         if (epgId.isBlank()) return emptyList()
         return readableDatabase.rawQuery(
@@ -171,10 +198,8 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         ).use { cursor -> cursor.map { it.programme() } }
     }
 
-    /** Channels that have at least one programme in the imported guide. */
-    fun epgMatchedChannels(): Int = readableDatabase.rawQuery(
-        "SELECT COUNT(*) FROM channels c WHERE c.epg_id<>'' AND EXISTS(SELECT 1 FROM programmes p WHERE p.channel=c.epg_id)", null,
-    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    /** Channels that have guide data, by their own id or by name. */
+    fun epgMatchedChannels(): Int = channels().count { epgKey(it) != null }
 
     fun meta(key: String): String = readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
         if (it.moveToFirst()) it.string(0) else ""
@@ -200,6 +225,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
             instance ?: PlayerDb(context.applicationContext).also { instance = it }
         }
 
+        const val EPG_NAMES_SCHEMA = "(name TEXT PRIMARY KEY,channel TEXT)"
         const val EPG_SCHEMA = "(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)"
     }
 }
@@ -223,3 +249,10 @@ private fun Cursor.media(table: String) = MediaItem(
     adult = int(if (table == "movies") 8 else 7) != 0,
 )
 private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), string(3), string(4))
+
+/** Normalises a channel name for guide matching: "UK | BBC One HD" and "BBC One" both become "bbcone". */
+fun epgName(raw: String): String {
+    val base = raw.substringAfterLast('|').lowercase()
+        .replace(Regex("""\b(hd|fhd|uhd|4k|sd|hevc|h265|raw|backup)\b"""), " ")
+    return base.filter { it.isLetterOrDigit() }
+}
