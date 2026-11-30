@@ -8,6 +8,13 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.ConnectionGate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.net.XtreamClient
 
@@ -26,8 +33,23 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         private set
     val active: Boolean get() = player != null
 
+    private val scope: CoroutineScope = MainScope()
+    private var starting: Job? = null
+
     fun play(channel: Channel) {
         this.channel = channel
+        starting?.cancel() // the latest channel wins
+        starting = scope.launch {
+            val blocked = withContext(Dispatchers.IO) { ConnectionGate.blocked(context, ownOpen = player != null) }
+            if (blocked != null) {
+                release()
+                hint.text = blocked
+                hint.visibility = View.VISIBLE
+            } else open(channel)
+        }
+    }
+
+    private fun open(channel: Channel) {
         retries = 0
         val exo = player ?: create()
         val url = XtreamClient(CredentialStore(context).load()).liveUrl(channel.id)
@@ -41,6 +63,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
 
     /** Free the connection but remember the channel. */
     fun release() {
+        starting?.cancel()
         view.removeCallbacks(retry)
         view.player = null
         player?.release()
