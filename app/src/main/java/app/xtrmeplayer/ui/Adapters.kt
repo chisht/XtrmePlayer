@@ -26,8 +26,16 @@ class CategoryAdapter(private val onClick: (Category) -> Unit) : ListAdapter<Cat
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
         holder.binding.title.text = item.name
-        holder.binding.title.alpha = if (item.id == selected) 1f else .72f
-        holder.itemView.setOnClickListener { selected = item.id; notifyDataSetChanged(); onClick(item) }
+        val isSelected = item.id == selected
+        holder.itemView.isSelected = isSelected
+        holder.binding.title.setTypeface(null, if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        holder.itemView.setOnClickListener {
+            val previous = currentList.indexOfFirst { it.id == selected }
+            selected = item.id
+            if (previous >= 0) notifyItemChanged(previous)
+            holder.bindingAdapterPosition.takeIf { it >= 0 }?.let(::notifyItemChanged)
+            onClick(item)
+        }
     }
     class Holder(val binding: RowCategoryBinding) : RecyclerView.ViewHolder(binding.root)
 }

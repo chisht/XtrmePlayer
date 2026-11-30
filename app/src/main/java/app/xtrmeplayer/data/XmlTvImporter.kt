@@ -90,11 +90,14 @@ class XmlTvImporter(private val db: PlayerDb) {
                 }
                 event = parser.next()
             }
+            if (count == 0) throw XtreamException("The guide file contained no current programmes")
             sqlite.execSQL("DROP TABLE programmes")
             sqlite.execSQL("ALTER TABLE programmes_new RENAME TO programmes")
             sqlite.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
             db.putMeta("epg_sync", System.currentTimeMillis().toString())
             sqlite.setTransactionSuccessful()
+        } catch (e: XtreamException) {
+            throw e
         } catch (e: Exception) {
             throw XtreamException("EPG download or parsing failed: ${e.message ?: e.javaClass.simpleName}", e)
         } finally {

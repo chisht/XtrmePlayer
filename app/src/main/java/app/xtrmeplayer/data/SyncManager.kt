@@ -23,11 +23,19 @@ class SyncManager(context: Context) {
         val series = runCatching { client.series() }.getOrDefault(emptyList())
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
         if (includeEpg) {
-            client.httpClient.newCall(client.xmlTvRequest()).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException("EPG server returned HTTP ${response.code}")
-                val body = response.body ?: throw IllegalStateException("Server returned an empty EPG")
-                XmlTvImporter(db).import(body.byteStream())
+            // A guide problem must never discard a good catalogue; record why instead so the UI can say.
+            val status = try {
+                client.httpClient.newCall(client.xmlTvRequest()).execute().use { response ->
+                    if (!response.isSuccessful) throw IllegalStateException("guide server returned HTTP ${response.code}")
+                    val body = response.body ?: throw IllegalStateException("guide server sent nothing")
+                    val programmes = XmlTvImporter(db).import(body.byteStream())
+                    val matched = db.epgMatchedChannels()
+                    "$programmes programmes, $matched of ${channels.size} channels matched"
+                }
+            } catch (e: Exception) {
+                "failed: ${e.message ?: e.javaClass.simpleName}"
             }
+            db.putMeta("epg_status", status)
         }
         CatalogueCounts(channels.size, movies.size, series.size)
     }

@@ -5,6 +5,7 @@ import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.Credentials
 import app.xtrmeplayer.data.Episode
 import app.xtrmeplayer.data.MediaItem
+import app.xtrmeplayer.data.Programme
 import app.xtrmeplayer.data.value
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -36,6 +37,23 @@ class XtreamClient(
     suspend fun liveStreams() = channels(requestArray("get_live_streams"))
     suspend fun vodStreams() = movies(requestArray("get_vod_streams"))
     suspend fun series() = series(requestArray("get_series"))
+
+    /** Per-channel guide from the provider API; used when the XMLTV guide has nothing for a channel. */
+    suspend fun shortEpg(streamId: String, limit: Int = 4): List<Programme> {
+        val root = request("get_short_epg", mapOf("stream_id" to streamId, "limit" to limit.toString())) as? JsonObject
+            ?: return emptyList()
+        return (root["epg_listings"]?.asArray() ?: emptyList()).mapNotNull { entry ->
+            val item = entry as? JsonObject ?: return@mapNotNull null
+            val start = item.value("start_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            val stop = item.value("stop_timestamp").toLongOrNull()?.times(1000) ?: (start + 30 * 60_000L)
+            val title = decodeText(item.value("title"))
+            if (title.isBlank()) null else Programme(streamId, start, stop, title, decodeText(item.value("description")))
+        }.sortedBy { it.start }
+    }
+
+    private fun decodeText(value: String): String = try {
+        String(java.util.Base64.getMimeDecoder().decode(value), Charsets.UTF_8).trim()
+    } catch (_: IllegalArgumentException) { value.trim() }
 
     suspend fun seriesInfo(seriesId: String): List<Episode> {
         val root = requestObject("get_series_info", mapOf("series_id" to seriesId))

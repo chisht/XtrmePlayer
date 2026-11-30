@@ -95,18 +95,26 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         } finally { db.endTransaction() }
     }
 
-    fun categories(kind: String): List<Category> = readableDatabase.rawQuery(
+    /** [kind] is "live", "vod" or "series". */
+    fun categories(kind: String, hideAdult: Boolean = false): List<Category> = readableDatabase.rawQuery(
         "SELECT id,name,pos FROM categories WHERE kind=? ORDER BY pos", arrayOf(kind)
     ).use { cursor -> cursor.map { Category(it.string(0), it.string(1), it.int(2)) } }
+        .filterNot { hideAdult && AdultFilter.isAdult(it.name) }
 
-    fun channels(categoryId: String? = null, favouritesOnly: Boolean = false): List<Channel> {
+    private fun adultCategoryIds(kind: String): Set<String> =
+        categories(kind).filter { AdultFilter.isAdult(it.name) }.map { it.id }.toSet()
+
+    fun channels(categoryId: String? = null, favouritesOnly: Boolean = false, hideAdult: Boolean = false): List<Channel> {
         val where = mutableListOf<String>()
         val args = mutableListOf<String>()
         if (!categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
         if (favouritesOnly) where += "EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id)"
         val sql = "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c" +
             (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) + " ORDER BY c.pos"
-        return readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor -> cursor.map { it.channel() } }
+        val result = readableDatabase.rawQuery(sql, args.toTypedArray()).use { cursor -> cursor.map { it.channel() } }
+        if (!hideAdult) return result
+        val hidden = adultCategoryIds("live")
+        return result.filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
     }
 
     fun channel(id: String): Channel? = readableDatabase.rawQuery(
@@ -114,13 +122,16 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         arrayOf(id),
     ).use { if (it.moveToFirst()) it.channel() else null }
 
-    fun media(kind: String, categoryId: String? = null): List<MediaItem> {
+    fun media(kind: String, categoryId: String? = null, hideAdult: Boolean = false): List<MediaItem> {
         val table = if (kind == "movies") "movies" else "series"
         val filter = !categoryId.isNullOrBlank() && categoryId != "*"
-        return readableDatabase.rawQuery(
+        val result = readableDatabase.rawQuery(
             "SELECT * FROM $table" + (if (filter) " WHERE category_id=?" else "") + " ORDER BY pos",
             if (filter) arrayOf(categoryId) else emptyArray(),
         ).use { cursor -> cursor.map { it.media(table) } }
+        if (!hideAdult) return result
+        val hidden = adultCategoryIds(if (kind == "movies") "vod" else "series")
+        return result.filterNot { it.categoryId in hidden || AdultFilter.isAdult(it.name) }
     }
 
     fun mediaItem(kind: String, id: String): MediaItem? {
@@ -157,6 +168,15 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
             "SELECT channel,start,stop,title,description FROM programmes WHERE channel=? AND stop>? AND start<? ORDER BY start",
             arrayOf(epgId.lowercase(), from.toString(), to.toString()),
         ).use { cursor -> cursor.map { it.programme() } }
+    }
+
+    /** Channels that have at least one programme in the imported guide. */
+    fun epgMatchedChannels(): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM channels c WHERE c.epg_id<>'' AND EXISTS(SELECT 1 FROM programmes p WHERE p.channel=c.epg_id)", null,
+    ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    fun meta(key: String): String = readableDatabase.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use {
+        if (it.moveToFirst()) it.string(0) else ""
     }
 
     fun programmeCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM programmes", null).use {
