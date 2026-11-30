@@ -310,7 +310,16 @@ def run():
         check("a film called 'Sexy Beast' is not treated as adult", "Sexy Beast (2000)" in shown)
         check("movies in an adult group stay hidden", "Blue film" not in shown)
         screenshot("movies")
-    tap(find(dump(), "tabSeries"))
+    nav = dump()
+    series_tab = find(nav, "tabSeries")
+    movies_tab = find(nav, "tabMovies")
+    def tab_width(n):
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        return r - l
+    check("every tab fits on screen (the Series tab was once squeezed out of the top bar)",
+          series_tab is not None and movies_tab is not None and tab_width(series_tab) > 100 and tab_width(movies_tab) > 100,
+          "series=%s movies=%s" % (series_tab.get("bounds") if series_tab is not None else None, movies_tab.get("bounds") if movies_tab is not None else None))
+    tap(series_tab)
     root, _ = wait_for("series", lambda r: find(r, "title", text="Beach Show"), 20)
     check("series are listed", root is not None, "; ".join(texts())[:300])
     screenshot("series")
