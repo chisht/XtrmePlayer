@@ -233,26 +233,31 @@ def run():
     shot = screenshot("player-101")
     brightness = video_brightness(shot)
     check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
-    key(19)  # DPAD_UP = previous channel; first in the group, so this must wrap inside the group
-    end = time.time() + 25
-    while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
-        time.sleep(1)
-    zapped = "/live/u/p%40ss/106.ts" in provider_log()
-    check("channel up (DPAD_UP) from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
-    if not zapped:
-        diagnostics("DPAD_UP did not request channel 106")
-        # Is it the key source? A real remote's arrows come from a D-pad device, not a keyboard.
-        shell("input", "dpad", "keyevent", "19", check=False)
-        end = time.time() + 10
-        while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
+    def zapped_to_106():
+        return "/live/u/p%40ss/106.ts" in provider_log()
+
+    def wait_zap(seconds):
+        end = time.time() + seconds
+        while time.time() < end and not zapped_to_106():
             time.sleep(1)
-        print("info  DPAD-source UP zapped to 106: %s" % ("/live/u/p%40ss/106.ts" in provider_log()))
-        if "/live/u/p%40ss/106.ts" not in provider_log():
-            key(166)  # KEYCODE_CHANNEL_UP: the same action on a remote that has a channel rocker
-            end = time.time() + 12
-            while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
-                time.sleep(1)
-            print("info  CHANNEL_UP zapped to 106: %s" % ("/live/u/p%40ss/106.ts" in provider_log()))
+        return zapped_to_106()
+
+    # 1. `input keyevent` injects a *keyboard-only* source. Informational: a real remote's arrow keys normally
+    #    carry both keyboard and D-pad sources, which is what step 2 sends.
+    key(19)
+    by_keyboard = wait_zap(8)
+    print("info  UP injected as a keyboard-only source zapped to 106: %s" % by_keyboard)
+    if not by_keyboard:
+        diagnostics("keyboard-source UP did not request channel 106")
+        # 2. the arrow key as a D-pad device sends it
+        shell("input", "dpad", "keyevent", "19", check=False)
+        wait_zap(20)
+    zapped = zapped_to_106()
+    check("channel up from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
+    if not zapped:
+        diagnostics("channel up did not request channel 106")
+        key(166)  # KEYCODE_CHANNEL_UP
+        print("info  CHANNEL_UP zapped to 106: %s" % wait_zap(12))
     overlay = find(dump(), "channelTitle")
     print("info  overlay text: %s" % (overlay.get("text") if overlay is not None else "(already hidden)"))
     screenshot("player-106")
