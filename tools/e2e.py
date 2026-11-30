@@ -157,7 +157,9 @@ def diagnostics(title):
     lines = [l for l in provider_log().splitlines() if "/live/" in l or "player_api" in l]
     print("provider requests (last 12):\n  " + "\n  ".join(lines[-12:]))
     out = shell("logcat", "-d", check=False)
-    keep = [l for l in out.splitlines() if re.search(r"xtrmeplayer|ExoPlayer|AndroidRuntime|PlayerActivity|FATAL", l, re.I)]
+    keep = [l for l in out.splitlines() if re.search(r"PlayerActivity|ExoPlayer|AndroidRuntime|FATAL", l, re.I) and "uiautomator" not in l]
+    focus = [l.strip() for l in shell("dumpsys", "window", "displays", check=False).splitlines() if "mCurrentFocus" in l or "mFocusedApp" in l]
+    print("window focus: " + " | ".join(focus[:3]))
     print("app log (last 25):\n  " + "\n  ".join(keep[-25:]))
     print("---- end diagnostics ----", flush=True)
 
@@ -236,9 +238,14 @@ def run():
     while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
         time.sleep(1)
     zapped = "/live/u/p%40ss/106.ts" in provider_log()
-    check("channel up from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
+    check("channel up (DPAD_UP) from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
     if not zapped:
-        diagnostics("channel up did not request channel 106")
+        diagnostics("DPAD_UP did not request channel 106")
+        key(166)  # KEYCODE_CHANNEL_UP: the same action on a remote that has a channel rocker
+        end = time.time() + 12
+        while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
+            time.sleep(1)
+        print("info  CHANNEL_UP zapped to 106: %s" % ("/live/u/p%40ss/106.ts" in provider_log()))
     overlay = find(dump(), "channelTitle")
     print("info  overlay text: %s" % (overlay.get("text") if overlay is not None else "(already hidden)"))
     screenshot("player-106")

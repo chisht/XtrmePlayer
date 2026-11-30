@@ -195,7 +195,7 @@ class XtreamClient(
     private fun mediaUrl(kind: String, id: String, extension: String): String {
         val user = URLEncoder.encode(credentials.username, "UTF-8").replace("+", "%20")
         val pass = URLEncoder.encode(credentials.password, "UTF-8").replace("+", "%20")
-        return "$server/$kind/$user/$pass/$id.$extension"
+        return "${server.toString().trimEnd('/')}/$kind/$user/$pass/$id.$extension"
     }
 
     companion object {

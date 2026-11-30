@@ -43,6 +43,8 @@ class GuideActivity : AppCompatActivity() {
             adapter.submitList(channels)
             binding.summary.text = "${channels.size} channels"
             channels.firstOrNull()?.let { showSchedule(it) }
+            // Remote users expect to land on the channel list, not on the Back button.
+            binding.guideChannels.post { binding.guideChannels.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
             if (channels.isEmpty()) binding.scheduleEmpty.apply { visibility = View.VISIBLE; text = "No channels yet. Refresh from the home screen." }
         }
     }
