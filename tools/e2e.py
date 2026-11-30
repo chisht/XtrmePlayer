@@ -332,6 +332,21 @@ def run():
     root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
     screenshot("settings")
     check("settings shows the problem report section", reveal("problemReport") is not None)
+    # Android only updates an app in place when it is signed with the same key. The key in the repository must be
+    # the one on the installed build, or every release would need an uninstall first.
+    expected = ""
+    try:
+        listing = subprocess.run(["keytool", "-list", "-v", "-keystore", "app/debug.keystore", "-storepass", "android"],
+                                 capture_output=True, text=True).stdout
+        m = re.search(r"SHA256:\s*((?:[0-9A-F]{2}:){7})", listing)
+        expected = m.group(1).rstrip(":") if m else ""
+    except Exception:
+        pass
+    build = reveal("buildInfo")
+    info_text = build.get("text", "") if build is not None else ""
+    print("info  build line: %s  (expected key %s)" % (info_text, expected))
+    check("the installed build is signed with the repository's fixed key (so updates install in place)",
+          bool(expected) and ("signing key " + expected) in info_text, info_text)
     tap(reveal("hideAdult"))
     time.sleep(1)
     screenshot("settings-toggled")
