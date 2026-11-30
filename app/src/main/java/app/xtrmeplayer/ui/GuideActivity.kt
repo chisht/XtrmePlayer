@@ -3,6 +3,9 @@ package app.xtrmeplayer.ui
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import androidx.activity.OnBackPressedCallback
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +29,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
     private val hideAdult by lazy { AppPrefs(this).hideAdult }
     private var groups = listOf<Category>()
     private var groupIndex = 0
+    private lateinit var groupAdapter: CategoryAdapter
+    private val closeOnBack = object : OnBackPressedCallback(false) { override fun handleOnBackPressed() = closeGroups() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,8 +40,11 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         binding.close.setOnClickListener { finish() }
         binding.groupButton.scaleOnFocus(1.05f)
         binding.close.scaleOnFocus(1.05f)
-        binding.groupButton.setOnClickListener { cycleGroup(1) }
-        binding.groupButton.setOnLongClickListener { cycleGroup(-1); true }
+        binding.groupButton.setOnClickListener { openGroups() }
+        groupAdapter = CategoryAdapter { pickGroup(it) }
+        binding.groupList.layoutManager = LinearLayoutManager(this)
+        binding.groupList.adapter = groupAdapter
+        onBackPressedDispatcher.addCallback(this, closeOnBack)
         binding.grid.bind(lifecycleScope, this) { channel, from, to -> epg.schedule(channel, from, to) }
         lifecycleScope.launch {
             groups = withContext(Dispatchers.IO) {
@@ -64,11 +72,42 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     private fun currentGroup(): Category = groups.getOrElse(groupIndex) { Category("*", "", 0) }
 
-    private fun cycleGroup(step: Int) {
+    /** The group list slides in from the left: from the button, or by pressing left at the start of a row. */
+    private fun openGroups() {
         if (groups.isEmpty()) return
-        groupIndex = (groupIndex + step + groups.size) % groups.size
-        loadGroup()
+        groupAdapter.selected = currentGroup().id
+        groupAdapter.submitList(groups)
+        val panel = binding.groupPanel
+        panel.visibility = View.VISIBLE
+        panel.translationX = -(panel.width.takeIf { it > 0 } ?: 600).toFloat()
+        panel.animate().translationX(0f).setDuration(150).start()
+        closeOnBack.isEnabled = true
+        binding.groupList.scrollToPosition(groupIndex)
+        binding.groupList.postDelayed({ binding.groupList.findViewHolderForAdapterPosition(groupIndex)?.itemView?.requestFocus() }, 120)
     }
+
+    private fun closeGroups() {
+        closeOnBack.isEnabled = false
+        val panel = binding.groupPanel
+        panel.animate().translationX(-panel.width.toFloat()).setDuration(120).withEndAction { panel.visibility = View.GONE }.start()
+        binding.grid.requestFocus()
+    }
+
+    private fun pickGroup(group: Category) {
+        val index = groups.indexOfFirst { it.id == group.id }
+        if (index >= 0 && index != groupIndex) { groupIndex = index; loadGroup() }
+        closeGroups()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Right from the group list goes back to the guide.
+        if (binding.groupPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            closeGroups(); return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onLeftEdge() = openGroups()
 
     private fun loadGroup() {
         val group = currentGroup()

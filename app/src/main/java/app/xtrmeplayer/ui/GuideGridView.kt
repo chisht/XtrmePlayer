@@ -25,6 +25,8 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
     interface Listener {
         fun onSelectionChanged(channel: Channel, programme: Programme?)
         fun onActivate(channel: Channel, programme: Programme?)
+        /** Left was pressed with nothing further left in the row: the place to bring in the group list. */
+        fun onLeftEdge()
     }
 
     private val density = resources.displayMetrics.density
@@ -171,6 +173,7 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
 
     private fun moveAcross(step: Int) {
         val list = row(selRow)
+        if (step < 0 && (list.isEmpty() || selIndex <= 0)) { listener?.onLeftEdge(); return }
         if (list.isEmpty()) return
         val next = (selIndex + step).coerceIn(0, list.lastIndex)
         selIndex = next
