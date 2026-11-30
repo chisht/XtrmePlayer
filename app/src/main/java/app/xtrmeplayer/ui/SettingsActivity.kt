@@ -8,6 +8,7 @@ import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.BuildInfo
 import app.xtrmeplayer.data.CrashLog
 import app.xtrmeplayer.data.CredentialStore
+import app.xtrmeplayer.data.ConnectionGate
 import app.xtrmeplayer.data.ConnectionTest
 import app.xtrmeplayer.data.Credentials
 import app.xtrmeplayer.data.PlayerDb
@@ -46,6 +47,8 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         binding.connTest.setOnClickListener { runConnectionTest() }
+        refreshAdaptSwitch()
+        binding.adaptSwitch.setOnCheckedChangeListener { _, checked -> prefs.adaptToLimit = checked }
         showReport()
         binding.buildInfo.text = BuildInfo.describe(this)
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
@@ -67,7 +70,21 @@ class SettingsActivity : AppCompatActivity() {
             binding.connResult.text = if (result == null) "No channels yet. Press Refresh on the home screen first."
             else (if (result.passed) "Test passed. " else "Test failed. ") + result.text
             binding.connTest.isEnabled = true
+            val prefs = AppPrefs(this@SettingsActivity)
+            prefs.connTestKey = if (result?.passed == true) ConnectionGate.key(saved) else ""
+            if (result?.passed != true) prefs.adaptToLimit = false
+            refreshAdaptSwitch()
         }
+    }
+
+    /** The switch only works once the test passed for the saved server and login. */
+    private fun refreshAdaptSwitch() {
+        val prefs = AppPrefs(this)
+        val passed = prefs.connTestKey == ConnectionGate.key(store.load())
+        binding.adaptSwitch.isEnabled = passed
+        binding.adaptSwitch.setOnCheckedChangeListener(null)
+        binding.adaptSwitch.isChecked = passed && prefs.adaptToLimit
+        binding.adaptSwitch.setOnCheckedChangeListener { _, checked -> prefs.adaptToLimit = checked }
     }
 
     private fun showReport() {
