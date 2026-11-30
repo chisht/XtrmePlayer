@@ -321,13 +321,16 @@ def run():
     guide_luma = video_brightness(guide_shot, crop=mini_frame.get("bounds") if mini_frame is not None else None)
     check("OK on a programme plays its channel in the guide's mini player",
           "/live/u/p%40ss/102.ts" in provider_log() and guide_luma > 40, "mean luma %.1f, frame %s" % (guide_luma, mini_frame is not None))
-    # Sport Two lives in "Sports"; switch group with the group button.
-    for _ in range(8):
-        button = find(dump(), "groupButton")
-        if button is not None and "Sports" in button.get("text", ""):
+    # Left at the start of a row slides the group list in from the left.
+    for _ in range(12):
+        key(21)
+        time.sleep(0.5)
+        if find(dump(), "title", text="Sports") is not None:
             break
-        tap(button)
-        time.sleep(1.5)
+    root = dump()
+    check("pressing left at the start of the row opens the group list", find(root, "title", text="Sports") is not None, "; ".join(texts(root))[:200])
+    screenshot("guide-groups")
+    tap(find(root, "title", text="Sports"))
     root, _ = wait_for("sport two row", lambda r: find(r, "guideTitle", contains="Live now on 107") is not None, 25)
     check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
     screenshot("guide-provider-listing")
