@@ -7,20 +7,33 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** [catalogueReady]: the channel lists are saved and can be browsed while the rest (the guide) carries on. */
+data class SyncProgress(val text: String, val catalogueReady: Boolean = false)
+
 class SyncManager(context: Context) {
     private val appContext = context.applicationContext
     private val db = PlayerDb.get(appContext)
     private val store = CredentialStore(appContext)
 
     /** [progress] is told what the sync is doing, in words the home screen can show. */
-    suspend fun refresh(includeEpg: Boolean = true, progress: (String) -> Unit = {}): CatalogueCounts =
+    suspend fun refresh(includeEpg: Boolean = true, progress: (SyncProgress) -> Unit = {}): CatalogueCounts =
         // The periodic and the manual sync are separate jobs; never let two of them write at the same time.
-        gate.withLock { withContext(Dispatchers.IO) { run(includeEpg, progress) } }
+        gate.withLock {
+            withContext(Dispatchers.IO) {
+                // The update is heavy; on a slow TV box it must not take the CPU away from the screen. The pool thread is
+                // reused, so its priority is put back afterwards.
+                val tid = android.os.Process.myTid()
+                val before = android.os.Process.getThreadPriority(tid)
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                try { run(includeEpg, progress) } finally { android.os.Process.setThreadPriority(tid, before) }
+            }
+        }
 
-    private suspend fun run(includeEpg: Boolean, progress: (String) -> Unit): CatalogueCounts {
+    private suspend fun run(includeEpg: Boolean, report: (SyncProgress) -> Unit): CatalogueCounts {
         val credentials = store.load()
         if (!credentials.configured) throw IllegalStateException("Provider account is not configured")
         val client = XtreamClient(credentials)
+        fun progress(text: String, ready: Boolean = false) = report(SyncProgress(text, ready))
         progress("Signing in…")
         client.account()
         progress("Downloading channels…")
@@ -47,14 +60,19 @@ class SyncManager(context: Context) {
         progress("Saving ${channels.size} channels, ${movies.size} movies, ${series.size} series…")
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
         if (includeEpg) {
-            progress("Downloading the TV guide…")
+            progress("Channels are ready. Downloading the TV guide, you can watch meanwhile…", true)
             // A guide problem must never discard a good catalogue; record why instead so the UI can say.
             val status = try {
                 client.httpClient.newCall(client.xmlTvRequest()).execute().use { response ->
                     if (!response.isSuccessful) throw IllegalStateException("guide server returned HTTP ${response.code}")
                     val body = response.body ?: throw IllegalStateException("guide server sent nothing")
-                    val programmes = XmlTvImporter(db).import(body.byteStream()) { n -> progress("Importing the TV guide… $n programmes") }
-                    progress("Matching the guide to your channels…")
+                    val programmes = XmlTvImporter(db).import(
+                        body.byteStream(),
+                        onProgress = { n -> progress("Channels are ready. Importing the TV guide, $n programmes so far. You can watch meanwhile.", true) },
+                        wantedIds = channels.map { it.epgId }.filter { it.isNotBlank() }.toSet(),
+                        wantedNames = channels.map { epgName(it.name) }.filter { it.isNotEmpty() }.toSet(),
+                    )
+                    progress("Matching the guide to your channels…", true)
                     val matched = db.epgMatchedChannels()
                     "$programmes programmes, $matched of ${channels.size} channels matched"
                 }

@@ -3,6 +3,8 @@ package app.xtrmeplayer.ui
 import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
+import android.os.SystemClock
+import app.xtrmeplayer.data.CrashLog
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -43,7 +45,9 @@ class MainActivity : AppCompatActivity() {
     private var shownChannel: Channel? = null
     private var visibleChannels = listOf<Channel>()
     private val epg by lazy { EpgRepository.get(this) }
+    private var itemsJob: Job? = null
     private var syncRunning = false
+    private var shownThisSync = false
     private var currentTab = 0
     private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
 
@@ -78,9 +82,13 @@ class MainActivity : AppCompatActivity() {
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
             val info = infos?.firstOrNull() ?: return@observe
             when (info.state) {
-                WorkInfo.State.RUNNING -> setSyncing(true, info.progress.getString(SyncWorker.KEY_STAGE) ?: "Starting…")
+                WorkInfo.State.RUNNING -> {
+                    setSyncing(true, info.progress.getString(SyncWorker.KEY_STAGE) ?: "Starting…")
+                    // The channels are saved long before the guide finishes: show them now, so TV can be watched meanwhile.
+                    if (info.progress.getBoolean(SyncWorker.KEY_READY, false) && !shownThisSync) { shownThisSync = true; loadData() }
+                }
                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> setSyncing(true, "Waiting to start…")
-                else -> { setSyncing(false); loadData() }
+                else -> { setSyncing(false); shownThisSync = false; loadData() }
             }
         }
     }
@@ -110,6 +118,18 @@ class MainActivity : AppCompatActivity() {
         loadData()
     }
 
+    /** A slow list load is recorded in Settings > Problem report, so a lagging screen can be reported with numbers. */
+    private fun noteIfSlow(started: Long) {
+        val took = SystemClock.elapsedRealtime() - started
+        if (took > 1500) CrashLog.note(this, "Slow list load: $took ms (mode $mode, group $categoryId, update running: $syncRunning)")
+    }
+
+    private fun updateEmptyState(empty: Boolean) {
+        binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.emptyState.text = if (syncRunning) "Loading your channels. The first download takes a few minutes and nothing can be browsed until the channel list is saved. After that you can watch while the TV guide finishes."
+        else "Nothing here yet. Press Refresh to download your channels."
+    }
+
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
     // The guide opens in the live group being browsed, not the whole lineup.
@@ -122,6 +142,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectCategory(value: String) {
         categoryId = value
+        // Don't leave the previous group's list on screen while the new one loads: it looked like "all channels again".
+        channelAdapter.submitList(emptyList())
+        mediaAdapter.submitList(emptyList())
         loadItems()
     }
 
@@ -152,7 +175,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadItems() {
-        lifecycleScope.launch {
+        itemsJob?.cancel() // a newer choice wins; an older, slower query must not overwrite it
+        binding.emptyState.text = "Loading…"
+        binding.emptyState.visibility = View.VISIBLE
+        val started = SystemClock.elapsedRealtime()
+        itemsJob = lifecycleScope.launch {
             if (mode == "live") {
                 val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
                 visibleChannels = channels
@@ -160,12 +187,15 @@ class MainActivity : AppCompatActivity() {
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                 binding.items.adapter = channelAdapter
                 channelAdapter.submitList(channels)
+                updateEmptyState(channels.isEmpty())
+                noteIfSlow(started)
             } else {
                 setLivePanel(false)
                 val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
                 mediaAdapter.submitList(media)
+                updateEmptyState(media.isEmpty())
             }
         }
     }
