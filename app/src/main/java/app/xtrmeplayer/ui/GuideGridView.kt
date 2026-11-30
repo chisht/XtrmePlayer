@@ -1,0 +1,284 @@
+package app.xtrmeplayer.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.AttributeSet
+import android.view.KeyEvent
+import android.view.View
+import androidx.core.content.ContextCompat
+import app.xtrmeplayer.R
+import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.Programme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The classic TV grid: channel names down the left, time across the top, one block per programme.
+ * Drawn by hand because a normal list cannot keep the channel column fixed while the time axis scrolls.
+ * Only the rows on screen are loaded, and only when they first appear.
+ */
+class GuideGridView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    interface Listener {
+        fun onSelectionChanged(channel: Channel, programme: Programme?)
+        fun onActivate(channel: Channel, programme: Programme?)
+    }
+
+    private val density = resources.displayMetrics.density
+    private fun dp(v: Float) = v * density
+
+    private val channelColumn = dp(150f)
+    private val rowHeight = dp(46f)
+    private val axisHeight = dp(28f)
+    private val pxPerMinute = dp(3.6f)
+    private val slotMs = 30 * 60_000L
+
+    private val colours = Colours(
+        background = ContextCompat.getColor(context, R.color.background),
+        block = ContextCompat.getColor(context, R.color.programme),
+        current = ContextCompat.getColor(context, R.color.current_programme),
+        focus = ContextCompat.getColor(context, R.color.surface_focus),
+        accent = ContextCompat.getColor(context, R.color.accent),
+        text = ContextCompat.getColor(context, R.color.text_primary),
+        muted = ContextCompat.getColor(context, R.color.text_muted),
+        secondary = ContextCompat.getColor(context, R.color.text_secondary),
+        divider = ContextCompat.getColor(context, R.color.divider),
+    )
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2.5f) }
+    private val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(12f) }
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = dp(11f) }
+    private val rect = RectF()
+
+    private var scope: CoroutineScope? = null
+    private var loader: (suspend (Channel, Long, Long) -> List<Programme>)? = null
+    private var listener: Listener? = null
+
+    private var channels = listOf<Channel>()
+    private val programmes = HashMap<String, List<Programme>>()
+    private val loading = HashSet<String>()
+    private var windowFrom = 0L
+    private var windowTo = 0L
+
+    private var firstRow = 0
+    private var timeStart = 0L
+    private var selRow = 0
+    private var selIndex = -1      // index into the selected row's programmes; -1 = the "no information" block
+    private var selTime = 0L       // keeps the time position steady while moving between channels
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    fun bind(scope: CoroutineScope, listener: Listener, loader: suspend (Channel, Long, Long) -> List<Programme>) {
+        this.scope = scope
+        this.listener = listener
+        this.loader = loader
+    }
+
+    fun setChannels(list: List<Channel>) {
+        channels = list
+        programmes.clear()
+        loading.clear()
+        val now = System.currentTimeMillis()
+        windowFrom = now - 3 * 60 * 60_000L
+        windowTo = now + 30 * 60 * 60_000L
+        timeStart = (now / slotMs) * slotMs - slotMs
+        selRow = 0
+        selIndex = -1
+        selTime = now
+        firstRow = 0
+        loadVisibleRows()
+        reselect()
+        invalidate()
+    }
+
+    private fun visibleRows(): Int = ((height - axisHeight) / rowHeight).toInt().coerceAtLeast(1)
+    private fun visibleMs(): Long = ((width - channelColumn) / pxPerMinute * 60_000L).toLong()
+
+    // ------------------------------------------------------------------ loading
+
+    private fun loadVisibleRows() {
+        val sc = scope ?: return
+        val load = loader ?: return
+        val last = (firstRow + visibleRows() + 1).coerceAtMost(channels.size - 1)
+        for (row in firstRow..last) {
+            val channel = channels.getOrNull(row) ?: continue
+            if (programmes.containsKey(channel.id) || !loading.add(channel.id)) continue
+            sc.launch {
+                val list = try { load(channel, windowFrom, windowTo) } catch (_: Exception) { emptyList() }
+                programmes[channel.id] = list
+                loading.remove(channel.id)
+                if (channels.getOrNull(selRow)?.id == channel.id) reselect()
+                invalidate()
+            }
+        }
+    }
+
+    private fun row(index: Int): List<Programme> = channels.getOrNull(index)?.let { programmes[it.id] } ?: emptyList()
+
+    private fun indexAt(list: List<Programme>, time: Long): Int {
+        val inside = list.indexOfFirst { it.start <= time && time < it.stop }
+        if (inside >= 0) return inside
+        // A gap: take the next programme that starts after it, else the last one.
+        val next = list.indexOfFirst { it.start > time }
+        return if (next >= 0) next else list.lastIndex
+    }
+
+    /** Re-pick the selected block (after data arrived or the row changed) and tell the listener. */
+    private fun reselect() {
+        val channel = channels.getOrNull(selRow) ?: return
+        val list = row(selRow)
+        selIndex = if (list.isEmpty()) -1 else indexAt(list, selTime)
+        listener?.onSelectionChanged(channel, list.getOrNull(selIndex))
+        ensureVisible()
+    }
+
+    private fun ensureVisible() {
+        val rows = visibleRows()
+        if (selRow < firstRow) firstRow = selRow
+        if (selRow >= firstRow + rows) firstRow = selRow - rows + 1
+        val p = row(selRow).getOrNull(selIndex) ?: return
+        val end = timeStart + visibleMs()
+        if (p.start < timeStart) timeStart = (p.start / slotMs) * slotMs
+        else if (p.start >= end - slotMs / 2) timeStart = (p.start / slotMs) * slotMs - slotMs
+    }
+
+    // ------------------------------------------------------------------ keys
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { moveAcross(1); return true }
+            KeyEvent.KEYCODE_DPAD_LEFT -> { moveAcross(-1); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { moveDown(1); return true }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                if (selRow == 0) return false // let focus go up to the header buttons
+                moveDown(-1); return true
+            }
+            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { moveDown(visibleRows()); return true }
+            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { moveDown(-visibleRows()); return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                channels.getOrNull(selRow)?.let { listener?.onActivate(it, row(selRow).getOrNull(selIndex)) }
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun moveAcross(step: Int) {
+        val list = row(selRow)
+        if (list.isEmpty()) return
+        val next = (selIndex + step).coerceIn(0, list.lastIndex)
+        selIndex = next
+        selTime = list[next].start
+        listener?.onSelectionChanged(channels[selRow], list[next])
+        ensureVisible()
+        invalidate()
+    }
+
+    private fun moveDown(step: Int) {
+        if (channels.isEmpty()) return
+        selRow = (selRow + step).coerceIn(0, channels.lastIndex)
+        ensureVisible()
+        loadVisibleRows()
+        reselect()
+        invalidate()
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(colours.background)
+        val now = System.currentTimeMillis()
+        val gridRight = width.toFloat()
+        val rows = visibleRows()
+        loadVisibleRows()
+
+        // time axis
+        label.color = colours.secondary
+        var t = timeStart
+        while (true) {
+            val x = channelColumn + (t - timeStart) / 60_000f * pxPerMinute
+            if (x > gridRight) break
+            if (x >= channelColumn) canvas.drawText(time(t), x + dp(4f), axisHeight - dp(8f), label)
+            t += slotMs
+        }
+
+        for (i in 0..rows) {
+            val index = firstRow + i
+            val channel = channels.getOrNull(index) ?: break
+            val top = axisHeight + i * rowHeight
+            val bottom = top + rowHeight - dp(2f)
+            val selectedRow = index == selRow
+
+            // programme blocks, clipped so one that began before the window never covers the channel column
+            canvas.save()
+            canvas.clipRect(channelColumn, top, gridRight, bottom)
+            val list = programmes[channel.id]
+            if (list == null || list.isEmpty()) {
+                drawBlock(canvas, channelColumn, top, gridRight, bottom, if (list == null) "Loading…" else "No guide information",
+                    current = false, selected = selectedRow && selIndex < 0, muted = true)
+            } else {
+                for ((n, p) in list.withIndex()) {
+                    val x0 = channelColumn + (p.start - timeStart) / 60_000f * pxPerMinute
+                    val x1 = channelColumn + (p.stop - timeStart) / 60_000f * pxPerMinute
+                    if (x1 <= channelColumn || x0 >= gridRight) continue
+                    drawBlock(canvas, x0, top, x1, bottom, p.title, current = p.start <= now && now < p.stop,
+                        selected = selectedRow && n == selIndex, muted = false)
+                }
+            }
+            canvas.restore()
+
+            // channel column
+            fill.color = if (selectedRow) colours.focus else colours.background
+            canvas.drawRect(0f, top, channelColumn - dp(2f), bottom, fill)
+            label.color = colours.muted
+            canvas.drawText(if (channel.number > 0) channel.number.toString() else "", dp(8f), top + rowHeight / 2 + dp(4f), label)
+            label.color = if (selectedRow) colours.text else colours.secondary
+            val name = TextUtils.ellipsize(channel.name, label, channelColumn - dp(56f), TextUtils.TruncateAt.END)
+            canvas.drawText(name, 0, name.length, dp(40f), top + rowHeight / 2 + dp(4f), label)
+        }
+
+        // "now" line
+        val nowX = channelColumn + (now - timeStart) / 60_000f * pxPerMinute
+        if (nowX in channelColumn..gridRight) {
+            fill.color = colours.accent
+            canvas.drawRect(nowX - dp(1f), axisHeight, nowX + dp(1f), height.toFloat(), fill)
+        }
+    }
+
+    private fun drawBlock(c: Canvas, x0: Float, top: Float, x1: Float, bottom: Float, title: String,
+                          current: Boolean, selected: Boolean, muted: Boolean) {
+        rect.set(x0 + dp(1f), top, x1 - dp(1f), bottom)
+        fill.color = when {
+            selected -> colours.focus
+            current -> colours.current
+            else -> colours.block
+        }
+        c.drawRoundRect(rect, dp(6f), dp(6f), fill)
+        if (selected) {
+            stroke.color = if (hasFocus()) colours.accent else colours.muted
+            c.drawRoundRect(rect, dp(6f), dp(6f), stroke)
+        }
+        val visibleLeft = maxOf(rect.left, channelColumn) + dp(8f)
+        val available = rect.right - visibleLeft - dp(6f)
+        if (available <= dp(12f)) return
+        small.color = if (muted) colours.muted else colours.text
+        val shown = TextUtils.ellipsize(title, small, available, TextUtils.TruncateAt.END)
+        c.drawText(shown, 0, shown.length, visibleLeft, top + rowHeight / 2 + dp(3f), small)
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        invalidate()
+    }
+
+    private class Colours(
+        val background: Int, val block: Int, val current: Int, val focus: Int, val accent: Int,
+        val text: Int, val muted: Int, val secondary: Int, val divider: Int,
+    )
+}
