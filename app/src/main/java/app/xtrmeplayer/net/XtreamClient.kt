@@ -159,9 +159,14 @@ class XtreamClient(
                     throw XtreamException("Access denied (HTTP ${response.code}) — check login or User-Agent")
                 }
                 if (!response.isSuccessful) throw XtreamException("Server returned HTTP ${response.code}")
-                val body = response.body?.string() ?: throw XtreamException("Server sent an empty response")
-                try { json.parseToJsonElement(body) }
-                catch (e: Exception) { throw XtreamException("Server sent an invalid response", e) }
+                val bytes = response.body?.bytes() ?: throw XtreamException("Server sent an empty response")
+                val text = decodeBody(bytes)
+                if (text.isEmpty()) throw XtreamException("Server sent an empty response")
+                try { json.parseToJsonElement(text) }
+                catch (e: Exception) {
+                    val hint = if (text.startsWith("<")) " (got a web page, not API data — check server URL/port)" else ""
+                    throw XtreamException("Server sent an invalid response$hint", e)
+                }
             }
         }
     }
@@ -173,6 +178,15 @@ class XtreamClient(
     }
 
     companion object {
+        /** Mirrors the Kodi add-on: handle gzip that OkHttp did not undo (we set Accept-Encoding ourselves), BOM, whitespace. */
+        internal fun decodeBody(raw: ByteArray): String {
+            var data = raw
+            if (data.size > 2 && data[0] == 0x1f.toByte() && data[1] == 0x8b.toByte()) {
+                data = try { java.util.zip.GZIPInputStream(data.inputStream()).use { it.readBytes() } } catch (e: IOException) { data }
+            }
+            return String(data, Charsets.UTF_8).trimStart('\uFEFF').trim()
+        }
+
         fun defaultHttp() = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
