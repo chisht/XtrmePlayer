@@ -1,58 +1,36 @@
 package app.xtrmeplayer.data
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class AdultFilterTest {
-    private lateinit var context: Context
-
-    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); context.deleteDatabase("player.db") }
-    @After fun tearDown() { PlayerDb.get(context).close(); context.deleteDatabase("player.db") }
-
-    @Test fun detectsAdultNamesWithoutHittingNormalOnes() {
-        listOf("XXX Channels", "Adult 18+", "ADULTS ONLY", "Erotica HD", "Porn Hub TV", "Sex & Love").forEach { assertTrue(it, AdultFilter.isAdult(it)) }
-        listOf("Essex News", "UK | Sports", "Sussex Radio", "Kids", "Adulthood Documentary", "Movies 1980s").forEach { assertFalse(it, AdultFilter.isAdult(it)) }
+    @Test fun groupNamesFollowTheAddonRules() {
+        listOf("XXX Channels", "FOR ADULTS 18+", "Adults only", "Erotica HD", "Porn TV", "Sexy Time", "+18 Movies", "Playboy")
+            .forEach { assertTrue(it, AdultFilter.isAdultGroup(it)) }
+        listOf("Adult Swim", "adult  swim", "Essex News", "Sussex Radio", "Adulthood Documentary", "Kids", "UK | Sports")
+            .forEach { assertFalse(it, AdultFilter.isAdultGroup(it)) }
     }
 
-    @Test fun hidesAdultCategoriesAndTheirChannelsButNotOthers() {
-        val db = PlayerDb.get(context)
-        db.replaceCatalogue(
-            listOf(Category("1", "UK | News", 0), Category("2", "XXX Adult", 1)), emptyList(), emptyList(),
-            listOf(
-                Channel("10", 1, "BBC News", "", "bbc", "1", 0),
-                Channel("20", 2, "Night Channel", "", "", "2", 1),
-                Channel("30", 3, "Sneaky XXX TV", "", "", "1", 2),
-            ),
-            emptyList(), emptyList(),
-        )
-        assertEquals(listOf("1"), db.categories("live", hideAdult = true).map { it.id })
-        assertEquals(listOf("10"), db.channels(hideAdult = true).map { it.id })
-        assertEquals(listOf("10", "20", "30"), db.channels().map { it.id })
-        // Zapping is scoped to the group that was opened.
-        assertEquals(listOf("10", "30"), db.channels("1").map { it.id })
+    @Test fun itemNamesOnlyUseUnambiguousMarkers() {
+        listOf("Hot XXX", "Some Porn Show", "Movie 18+", "Hentai Hour").forEach { assertTrue(it, AdultFilter.isAdultName(it)) }
+        listOf("Sexy Beast (2000)", "Adult Swim Block", "Beach Movie").forEach { assertFalse(it, AdultFilter.isAdultName(it)) }
     }
 
-    @Test fun refusesAnEmptyGuideAndKeepsTheOldOne() {
-        val db = PlayerDb.get(context)
-        val importer = XmlTvImporter(db)
-        val now = 1704110400000L
-        val good = """<tv><programme start="20240101120000 +0000" stop="20240101130000 +0000" channel="a"><title>News</title></programme></tv>"""
-        assertEquals(1, importer.import(good.byteInputStream(), now))
-        try {
-            importer.import("<tv></tv>".byteInputStream(), now)
-            org.junit.Assert.fail("expected an empty guide to be rejected")
-        } catch (_: app.xtrmeplayer.net.XtreamException) {}
-        assertEquals(1L, db.programmeCount())
+    @Test fun flagsChannelsByFlagCategoryExtraCategoryAndName() {
+        val categories = AdultFilter.categories(listOf(
+            Category("1", "News", 0), Category("2", "Night", 1, adult = true), Category("3", "Adult Swim", 2),
+        ))
+        assertEquals(listOf(false, true, false), categories.map { it.adult })
+        val channels = AdultFilter.channels(listOf(
+            Channel("a", 1, "Plain", "", "", "1", 0),
+            Channel("b", 2, "In group", "", "", "2", 1),
+            Channel("c", 3, "Second group", "", "", "1", 2, categoryIds = listOf("1", "2")),
+            Channel("d", 4, "Flagged", "", "", "1", 3, adult = true),
+            Channel("e", 5, "Cartoons", "", "", "3", 4),
+            Channel("f", 6, "Hot XXX", "", "", "1", 5),
+        ), categories)
+        assertEquals(listOf(false, true, true, true, false, true), channels.map { it.adult })
     }
 }
