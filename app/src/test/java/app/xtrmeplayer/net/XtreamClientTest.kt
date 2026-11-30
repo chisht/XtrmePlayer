@@ -2,6 +2,7 @@ package app.xtrmeplayer.net
 
 import app.xtrmeplayer.data.Credentials
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -63,5 +64,12 @@ class XtreamClientTest {
         server.enqueue(MockResponse().setResponseCode(403).setBody("denied"))
         client.account()
         Unit
+    }
+
+    @Test fun readsGzippedAndBomPrefixedAccountResponse() = runBlocking {
+        val json = "\uFEFF" + """{"user_info":{"auth":1,"status":"Active"}}"""
+        val gz = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(json.toByteArray()) } }.toByteArray()
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(gz)))
+        assertEquals("1", client.account()["user_info"]!!.jsonObject["auth"].toString())
     }
 }
