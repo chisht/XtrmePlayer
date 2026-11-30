@@ -355,6 +355,42 @@ def run():
     tap(find(dump(), "tabLive"))
     time.sleep(2)
 
+    # ---------------------------------------------------------------- search
+    def clear_query():
+        tap(find(dump(), "query"))
+        key(123)  # move to end
+        shell("input", "keyevent", *(["67"] * 24))  # backspace
+
+    root, _ = wait_for("home", lambda r: find(r, "search"), 15)
+    tap(find(root, "search"))
+    root, _ = wait_for("search screen", lambda r: find(r, "query"), 15)
+    check("search screen opens", root is not None)
+    tap(find(root, "query"))
+    shell("input", "text", "news")
+    root, _ = wait_for("channel hit", lambda r: find(r, "resultTitle", contains="News One") is not None, 20)
+    check("searching 'news' finds channels", root is not None, "; ".join(texts())[:300])
+    screenshot("search-channels")
+    clear_query()
+    shell("input", "text", "beach")
+    root, _ = wait_for("movie and series hits", lambda r: find(r, "resultTitle", contains="Beach Movie") is not None and find(r, "resultTitle", contains="Beach Show") is not None, 20)
+    check("searching 'beach' finds a movie and a series", root is not None, "; ".join(texts())[:300])
+    clear_query()
+    shell("input", "text", "xxx")
+    time.sleep(3)
+    check("search never lists adult channels", find(dump(), "resultTitle", contains="Hot XXX") is None)
+    # programme search in the TV guide
+    tap(find(dump(), "searchGuide"))
+    clear_query()
+    shell("input", "text", "show")
+    root, _ = wait_for("programme hits", lambda r: find(r, "headerText", contains="On now") is not None, 25)
+    check("guide search lists programmes that are on now", root is not None, "; ".join(texts())[:300])
+    check("guide search lists programmes coming up", root is not None and find(root, "headerText", contains="Coming up") is not None or
+          any("Coming up" in t for t in texts()))
+    screenshot("search-guide")
+    hide_keyboard()
+    key(4)
+    time.sleep(1)
+
     # ---------------------------------------------------------------- settings: adult toggle
     root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
     tap(find(root, "settings"))
