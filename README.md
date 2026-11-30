@@ -42,7 +42,7 @@ This public URL downloads the installable APK directly—no GitHub sign-in, ZIP 
 
    `https://github.com/chisht/XtrmePlayer/releases/download/latest/XtrmePlayer.apk`
 
-   Alternatively, browse to <https://github.com/chisht/XtrmePlayer/releases/latest> and select **XtrmePlayer.apk**.
+   Alternatively, browse to <https://github.com/chisht/XtrmePlayer/releases/tag/latest> and select **XtrmePlayer.apk** (it is a pre-release, so GitHub's "latest release" page does not show it).
 3. When the download finishes, select **Install**. If Android asks, allow Downloader to **install unknown apps**, go back, and select **Install** again.
 4. Open **XtrmePlayer** from the TV launcher. You can turn off Downloader's unknown-app permission after installation.
 
@@ -121,3 +121,7 @@ Backend behaviour was informed by [plugin.video.xtreamcodes](https://github.com/
 ## Privacy
 
 Credentials and catalogue data stay in app-private storage on your device. Provider URLs and media requests necessarily go to your configured provider. This project has no analytics or telemetry.
+
+## Updating
+
+Debug builds are signed with the fixed key in `app/debug.keystore`, so a newer build installs over the previous one and keeps your login. Builds made *before* this key was added were signed with a different, random key each time; Android will refuse to update those in place, so uninstall XtrmePlayer once, then install the new build.
