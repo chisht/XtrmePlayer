@@ -13,6 +13,8 @@
     <string name="refresh">Refresh</string>
     <string name="settings">Settings</string>
     <string name="updating_button">Updating…</string>
+    <string name="mini_hint_short">OK on a programme plays its channel here. OK again for full screen.</string>
+    <string name="mini_hint">Select a channel to watch it here. Select it again for full screen.</string>
     <string name="favourites">Favourites</string>
     <string name="all_channels">All channels</string>
     <string name="no_items">Nothing here yet. Refresh to download your catalogue.</string>

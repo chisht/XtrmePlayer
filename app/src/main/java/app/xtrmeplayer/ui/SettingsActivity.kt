@@ -26,6 +26,8 @@ class SettingsActivity : AppCompatActivity() {
         val prefs = AppPrefs(this)
         binding.hideAdult.isChecked = prefs.hideAdult
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
+        binding.previewSwitch.isChecked = prefs.previewOnFocus
+        binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked }
         binding.save.setOnClickListener {
             store.save(Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString()))
             SyncWorker.schedule(this); SyncWorker.refreshNow(this)

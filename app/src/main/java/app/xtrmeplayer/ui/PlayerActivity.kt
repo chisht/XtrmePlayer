@@ -100,22 +100,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun ensurePlayer(): ExoPlayer {
         player?.let { return it }
-        val http = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                chain.proceed(chain.request().newBuilder()
-                    .header("User-Agent", client.credentials.userAgent)
-                    .header("Accept", "*/*")
-                    .header("Connection", "close")
-                    .build())
-            }
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-        return ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
-            .build().also { exo ->
+        return PlayerFactory.build(this, client.credentials.userAgent)
+.also { exo ->
                 player = exo
                 binding.playerView.player = exo
                 binding.playerView.controllerShowTimeoutMs = 4000

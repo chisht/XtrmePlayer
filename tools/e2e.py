@@ -169,9 +169,15 @@ def save_dump(name):
         f.write("\n".join(texts()))
 
 
-def video_brightness(path):
-    """Average luma of the upper half of a screenshot, via ffmpeg; the test card is bright, black is ~16."""
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vf", "crop=iw:ih/2:0:0,signalstats,metadata=print", "-f", "null", "-"],
+def video_brightness(path, crop=None):
+    """Average luma of part of a screenshot, via ffmpeg; the test card is bright, black is ~16.
+    `crop` is a uiautomator bounds string like "[10,20][300,200]"; by default the upper half of the screen."""
+    if crop:
+        l, t, r, b = map(int, re.findall(r"\d+", crop))
+        region = "crop=%d:%d:%d:%d" % (r - l, b - t, l, t)
+    else:
+        region = "crop=iw:ih/2:0:0"
+    r = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-vf", region + ",signalstats,metadata=print", "-f", "null", "-"],
                        capture_output=True, text=True)
     m = re.search(r"YAVG=([\d.]+)", r.stderr)
     return float(m.group(1)) if m else -1.0
@@ -226,9 +232,22 @@ def run():
     root = dump()
     names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
     check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
+    # First OK on a channel plays it in the mini player beside the list; OK again goes full screen.
+    tap(find(root, "title", text="News One"))
+    end = time.time() + 25
+    while time.time() < end and "/live/u/p%40ss/101.ts" not in provider_log():
+        time.sleep(1)
+    time.sleep(6)
+    root = dump()
+    frame = find(root, "miniFrame")
+    mini_shot = screenshot("mini-player")
+    mini_luma = video_brightness(mini_shot, crop=frame.get("bounds") if frame is not None else None)
+    check("the mini player plays live video beside the channel list",
+          "/live/u/p%40ss/101.ts" in provider_log() and mini_luma > 40, "mean luma %.1f, frame %s" % (mini_luma, frame is not None))
+    check("the selected channel's schedule is shown beside the mini player", any("News1.uk show" in t for t in texts(root)))
     tap(find(root, "title", text="News One"))
     root, _ = wait_for("player", lambda r: find(r, "playerView"), 30)
-    check("player screen opens", root is not None)
+    check("pressing OK on the playing channel goes full screen", root is not None)
     time.sleep(6)
     shot = screenshot("player-101")
     brightness = video_brightness(shot)
@@ -271,26 +290,48 @@ def run():
     key(4)  # back
     time.sleep(1)
 
-    # ---------------------------------------------------------------- guide screen
+    # ---------------------------------------------------------------- guide screen (grid + mini player)
     root, _ = wait_for("home again", lambda r: find(r, "tabGuide"), 15)
     tap(find(root, "tabGuide"))
-    root, _ = wait_for("guide", lambda r: find(r, "scheduleTitle", contains="News"), 20)
-    check("guide opens with channel names and a schedule", root is not None, "; ".join(texts())[:200])
-    check("schedule pane lists programmes with a NOW marker", root is not None and any(t == "NOW" for t in texts(root)))
+    root, _ = wait_for("guide", lambda r: find(r, "guideTime", contains="News One") is not None and find(r, "guideTitle", contains="show") is not None, 25)
+    check("guide opens on the first channel of the group with its current programme", root is not None, "; ".join(texts())[:300])
     screenshot("guide")
     save_dump("guide")
-    group_button = find(root, "groupButton")
+    group_button = find(root, "groupButton") if root is not None else None
     check("guide opens in the group that was being browsed (News), not the whole lineup",
           group_button is not None and "News" in group_button.get("text", ""), group_button.get("text", "") if group_button is not None else "no group button")
-    check("guide lists only that group's channels", "Cartoons" not in texts(root) and "Sport Two" not in texts(root))
-    # Sport Two lives in "Sports"; switch group with the group button.
-    for _ in range(8):
-        button = find(dump(), "groupButton")
-        if button is not None and "Sports" in button.get("text", ""):
+    # moving around the grid
+    key(20)  # DOWN: next channel
+    root, _ = wait_for("next channel", lambda r: find(r, "guideTime", contains="Sport") is not None, 15)
+    check("moving down the grid selects the next channel", root is not None, "; ".join(texts())[:300])
+    before = find(root, "guideTitle").get("text") if root is not None and find(root, "guideTitle") is not None else ""
+    key(22)  # RIGHT: next programme
+    root, _ = wait_for("next programme", lambda r: find(r, "guideTitle") is not None and find(r, "guideTitle").get("text") != before, 15)
+    check("moving right selects the next programme", root is not None, before)
+    key(21)  # LEFT: back to the programme that is on now
+    time.sleep(1.5)
+    key(23)  # OK on a programme that is on now: plays that channel in the mini player
+    end = time.time() + 25
+    while time.time() < end and "/live/u/p%40ss/102.ts" not in provider_log():
+        time.sleep(1)
+    time.sleep(6)
+    root = dump()
+    mini_frame = find(root, "guideMiniFrame")
+    guide_shot = screenshot("guide-mini-player")
+    guide_luma = video_brightness(guide_shot, crop=mini_frame.get("bounds") if mini_frame is not None else None)
+    check("OK on a programme plays its channel in the guide's mini player",
+          "/live/u/p%40ss/102.ts" in provider_log() and guide_luma > 40, "mean luma %.1f, frame %s" % (guide_luma, mini_frame is not None))
+    # Left at the start of a row slides the group list in from the left.
+    for _ in range(12):
+        key(21)
+        time.sleep(0.5)
+        if find(dump(), "title", text="Sports") is not None:
             break
-        tap(button)
-        time.sleep(1.5)
-    root, _ = wait_for("sport two schedule", lambda r: any("Live now on 107" in t for t in texts(r)), 20)
+    root = dump()
+    check("pressing left at the start of the row opens the group list", find(root, "title", text="Sports") is not None, "; ".join(texts(root))[:200])
+    screenshot("guide-groups")
+    tap(find(root, "title", text="Sports"))
+    root, _ = wait_for("sport two row", lambda r: find(r, "guideTitle", contains="Live now on 107") is not None, 25)
     check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
     screenshot("guide-provider-listing")
     key(4)

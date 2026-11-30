@@ -2,6 +2,7 @@ package app.xtrmeplayer.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import android.os.SystemClock
 import app.xtrmeplayer.data.CrashLog
 import android.view.View
@@ -23,6 +24,7 @@ import app.xtrmeplayer.databinding.ActivityMainBinding
 import app.xtrmeplayer.work.SyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,6 +38,13 @@ class MainActivity : AppCompatActivity() {
     private var categoryId = "*"
     private var categories = listOf<Category>()
     private val prefs by lazy { AppPrefs(this) }
+    private lateinit var mini: MiniPlayer
+    private lateinit var scheduleAdapter: ProgrammeAdapter
+    private var scheduleJob: Job? = null
+    private var previewJob: Job? = null
+    private var shownChannel: Channel? = null
+    private var visibleChannels = listOf<Channel>()
+    private val epg by lazy { EpgRepository.get(this) }
     private var itemsJob: Job? = null
     private var syncRunning = false
     private var shownThisSync = false
@@ -47,7 +56,11 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         categoryAdapter = CategoryAdapter { selectCategory(it.id) }
-        channelAdapter = ChannelAdapter(EpgRepository.get(this), lifecycleScope, ::playChannel, ::toggleFavourite)
+        mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
+        scheduleAdapter = ProgrammeAdapter { shownChannel?.let(::onChannelClick) }
+        binding.liveSchedule.layoutManager = LinearLayoutManager(this)
+        binding.liveSchedule.adapter = scheduleAdapter
+        channelAdapter = ChannelAdapter(epg, lifecycleScope, ::onChannelClick, ::toggleFavourite, ::onChannelFocused)
         mediaAdapter = MediaAdapter(::openMedia)
         binding.categories.layoutManager = LinearLayoutManager(this)
         binding.categories.adapter = categoryAdapter
@@ -86,6 +99,17 @@ class MainActivity : AppCompatActivity() {
         binding.syncProgress.visibility = if (on) View.VISIBLE else View.GONE
         binding.refresh.setText(if (on) R.string.updating_button else R.string.refresh)
         if (on) binding.status.text = stage
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (mode == "live") mini.resume()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        previewJob?.cancel()
+        mini.release() // every open stream counts against the provider's connection limit
     }
 
     override fun onResume() {
@@ -158,12 +182,15 @@ class MainActivity : AppCompatActivity() {
         itemsJob = lifecycleScope.launch {
             if (mode == "live") {
                 val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
+                visibleChannels = channels
+                setLivePanel(true)
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                 binding.items.adapter = channelAdapter
                 channelAdapter.submitList(channels)
                 updateEmptyState(channels.isEmpty())
                 noteIfSlow(started)
             } else {
+                setLivePanel(false)
                 val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
@@ -173,8 +200,77 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun playChannel(channel: Channel) {
-        startActivity(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"))
+    /** OK on a channel plays it in the mini player; OK on the one that is already playing goes full screen. */
+    private fun onChannelClick(channel: Channel) {
+        previewJob?.cancel()
+        if (mini.active && mini.channel?.id == channel.id) {
+            mini.release() // hand the connection to the full-screen player
+            startActivity(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"))
+        } else {
+            mini.play(channel)
+            showSchedule(channel)
+        }
+    }
+
+    private fun onChannelFocused(channel: Channel) {
+        showSchedule(channel)
+        previewJob?.cancel()
+        if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
+            previewJob = lifecycleScope.launch { delay(PREVIEW_WAIT_MS); mini.play(channel) }
+        }
+    }
+
+    private fun showSchedule(channel: Channel) {
+        shownChannel = channel
+        binding.liveTitle.text = channel.name
+        scheduleJob?.cancel()
+        scheduleJob = lifecycleScope.launch {
+            delay(150) // skip the work while the user is still scrolling through channels
+            val now = System.currentTimeMillis()
+            val programmes = epg.schedule(channel, now - 60 * 60_000L, now + 12 * 60 * 60_000L)
+            scheduleAdapter.submitList(programmes)
+            binding.liveSub.text = if (programmes.isEmpty()) "No guide information for this channel" else "Now and next  ·  Select to watch"
+        }
+    }
+
+    private fun setLivePanel(live: Boolean) {
+        binding.livePanel.visibility = if (live) View.VISIBLE else View.GONE
+        val end = if (live) 12 else 40
+        binding.items.setPadding(binding.items.paddingLeft, binding.items.paddingTop, (end * resources.displayMetrics.density).toInt(), binding.items.paddingBottom)
+        if (!live) { previewJob?.cancel(); mini.forget() }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (mode == "live" && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_CHANNEL_UP -> { hop(-1); return true }
+                KeyEvent.KEYCODE_CHANNEL_DOWN -> { hop(1); return true }
+                KeyEvent.KEYCODE_PAGE_UP -> { hopGroup(-1); return true }
+                KeyEvent.KEYCODE_PAGE_DOWN -> { hopGroup(1); return true }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Channel up/down: tune the next or previous channel in the list. */
+    private fun hop(step: Int) {
+        val list = visibleChannels
+        if (list.isEmpty()) return
+        val current = list.indexOfFirst { it.id == mini.channel?.id }
+        val next = if (current < 0) 0 else (current + step + list.size) % list.size
+        mini.play(list[next])
+        showSchedule(list[next])
+        binding.items.scrollToPosition(next)
+    }
+
+    /** Page up/down: move to the previous or next group. */
+    private fun hopGroup(step: Int) {
+        if (categories.isEmpty()) return
+        val current = categories.indexOfFirst { it.id == categoryId }.coerceAtLeast(0)
+        val target = categories[(current + step + categories.size) % categories.size]
+        categoryAdapter.selected = target.id
+        categoryAdapter.notifyDataSetChanged()
+        selectCategory(target.id)
     }
 
     private fun toggleFavourite(channel: Channel) {
@@ -197,5 +293,9 @@ class MainActivity : AppCompatActivity() {
         }
         // Run it in the background worker like the automatic update does, so only one update ever runs at a time.
         SyncWorker.refreshNow(this, replace = false)
+    }
+
+    private companion object {
+        const val PREVIEW_WAIT_MS = 2000L
     }
 }
