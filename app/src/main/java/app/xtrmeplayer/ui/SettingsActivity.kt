@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.CrashLog
 import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.Credentials
 import app.xtrmeplayer.databinding.ActivitySettingsBinding
@@ -33,6 +34,12 @@ class SettingsActivity : AppCompatActivity() {
             store.clear()
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
+        showReport()
+        binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
+    }
+
+    private fun showReport() {
+        binding.problemReport.text = CrashLog.read(this).ifBlank { "Nothing recorded. If the app crashes or an update fails, the details are saved here." }
     }
 }

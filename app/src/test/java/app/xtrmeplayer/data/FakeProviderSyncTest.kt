@@ -31,6 +31,7 @@ class FakeProviderSyncTest {
     private lateinit var context: Context
     private lateinit var server: MockWebServer
     private var guideStatus = 200
+    private var failMovies = false
 
     private fun fixture(name: String) = javaClass.getResourceAsStream("/fake_provider/$name")!!.readBytes()
     private fun gzip(bytes: ByteArray) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(bytes) } }.toByteArray()
@@ -46,7 +47,9 @@ class FakeProviderSyncTest {
                     "/xmltv.php" ->
                         if (guideStatus != 200) MockResponse().setResponseCode(guideStatus)
                         else MockResponse().setBody(Buffer().write(gzip(fixture("xmltv.xml"))))
-                    "/player_api.php" -> {
+                    "/player_api.php" -> if (failMovies && url.queryParameter("action") == "get_vod_streams") {
+                        MockResponse().setResponseCode(500)
+                    } else {
                         val file = url.queryParameter("action")?.let { "$it.json" } ?: "account.json"
                         MockResponse().setBody(Buffer().write(gzip(fixture(file))))
                     }
@@ -108,5 +111,34 @@ class FakeProviderSyncTest {
         assertEquals(7, counts.live)
         assertEquals(7, db.channels().size)
         assertTrue(db.meta("epg_status"), db.meta("epg_status").startsWith("failed:"))
+    }
+
+    @Test fun tellsTheScreenWhatItIsDoing() {
+        val stages = mutableListOf<String>()
+        runBlocking { SyncManager(context).refresh(progress = { stages += it }) }
+        assertTrue(stages.toString(), stages.first().startsWith("Signing in"))
+        assertTrue(stages.toString(), stages.any { it.startsWith("Saving 7 channels") })
+        assertTrue(stages.toString(), stages.any { it.contains("TV guide") })
+        assertEquals("", PlayerDb.get(context).meta("sync_error"))
+    }
+
+    @Test fun aFailedMovieListIsReportedNotHidden() {
+        failMovies = true
+        sync()
+        val db = PlayerDb.get(context)
+        assertEquals(7, db.channels().size)
+        assertTrue(db.meta("sync_warnings"), db.meta("sync_warnings").contains("movies"))
+        assertTrue(db.meta("sync_warnings"), db.meta("sync_warnings").contains("500"))
+        assertEquals(emptyList<String>(), db.media("movies").map { it.id })
+        // series are unaffected and loaded
+        assertEquals(listOf("77"), db.media("series").map { it.id })
+    }
+
+    @Test fun moviesAndSeriesAreStoredAndFilteredByGroup() {
+        sync()
+        val db = PlayerDb.get(context)
+        assertEquals(listOf("555", "556"), db.media("movies", "10", hideAdult = true).map { it.id })
+        assertEquals(listOf("77"), db.media("series", "*", hideAdult = true).map { it.id })
+        assertEquals("", db.meta("sync_warnings"))
     }
 }

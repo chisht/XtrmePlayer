@@ -1,18 +1,20 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false" android:background="@color/background">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="84dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="40dp" android:paddingEnd="40dp">
-        <ImageView android:layout_width="40dp" android:layout_height="40dp" android:src="@drawable/ic_tv" android:contentDescription="@null" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="@string/app_name" android:textSize="26sp" android:textStyle="bold" android:textColor="@color/text_primary" />
-        <LinearLayout android:id="@+id/nav" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:clipChildren="false">
-            <TextView android:id="@+id/tabLive" style="@style/NavPill" android:text="@string/live_tv" />
-            <TextView android:id="@+id/tabGuide" style="@style/NavPill" android:text="@string/guide" />
-            <TextView android:id="@+id/tabMovies" style="@style/NavPill" android:text="@string/movies" />
-            <TextView android:id="@+id/tabSeries" style="@style/NavPill" android:text="@string/series" />
-        </LinearLayout>
-        <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="h:mm a" android:format24Hour="HH:mm" android:textColor="@color/text_secondary" android:textSize="22sp" android:layout_marginEnd="20dp" />
-        <Button android:id="@+id/refresh" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="@string/refresh" android:layout_marginEnd="10dp" />
-        <Button android:id="@+id/settings" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="@string/settings" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="54dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="40dp" android:paddingEnd="40dp">
+        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:src="@drawable/ic_tv" android:contentDescription="@null" />
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/app_name" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/text_primary" android:maxLines="1" android:ellipsize="end" />
+        <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="h:mm a" android:format24Hour="HH:mm" android:textColor="@color/text_secondary" android:textSize="17sp" android:layout_marginEnd="16dp" />
+        <Button android:id="@+id/refresh" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="@string/refresh" android:layout_marginEnd="8dp" />
+        <Button android:id="@+id/settings" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="@string/settings" />
     </LinearLayout>
-    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="40dp" android:paddingEnd="40dp" android:paddingBottom="10dp" android:textColor="@color/text_muted" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+    <!-- The tabs get a row of their own: sharing the title row with the clock and buttons squeezed the last tab off narrow screens. -->
+    <LinearLayout android:id="@+id/nav" android:layout_width="match_parent" android:layout_height="46dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="34dp" android:paddingEnd="34dp" android:clipChildren="false">
+        <TextView android:id="@+id/tabLive" style="@style/NavPill" android:text="@string/live_tv" />
+        <TextView android:id="@+id/tabGuide" style="@style/NavPill" android:text="@string/guide" />
+        <TextView android:id="@+id/tabMovies" style="@style/NavPill" android:text="@string/movies" />
+        <TextView android:id="@+id/tabSeries" style="@style/NavPill" android:text="@string/series" />
+    </LinearLayout>
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="40dp" android:paddingEnd="40dp" android:paddingBottom="10dp" android:textColor="@color/text_muted" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" />
+    <ProgressBar android:id="@+id/syncProgress" style="?android:attr/progressBarStyleHorizontal" android:indeterminate="true" android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginStart="40dp" android:layout_marginEnd="40dp" android:layout_marginBottom="8dp" android:visibility="gone" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal" android:clipChildren="false">
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/categories" android:layout_width="280dp" android:layout_height="match_parent" android:paddingStart="40dp" android:paddingEnd="16dp" android:paddingTop="6dp" android:paddingBottom="24dp" android:clipToPadding="false" android:clipChildren="false" android:descendantFocusability="afterDescendants" />
         <androidx.recyclerview.widget.RecyclerView android:id="@+id/items" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:paddingStart="12dp" android:paddingEnd="40dp" android:paddingTop="6dp" android:paddingBottom="24dp" android:clipToPadding="false" android:clipChildren="false" android:descendantFocusability="afterDescendants" />

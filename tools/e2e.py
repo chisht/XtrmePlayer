@@ -279,22 +279,59 @@ def run():
     check("schedule pane lists programmes with a NOW marker", root is not None and any(t == "NOW" for t in texts(root)))
     screenshot("guide")
     save_dump("guide")
-    for _ in range(14):
-        key(20)  # DPAD_DOWN through the channel list
-        time.sleep(0.8)
-        if find(dump(), "scheduleTitle", text="Sport Two") is not None:
+    group_button = find(root, "groupButton")
+    check("guide opens in the group that was being browsed (News), not the whole lineup",
+          group_button is not None and "News" in group_button.get("text", ""), group_button.get("text", "") if group_button is not None else "no group button")
+    check("guide lists only that group's channels", "Cartoons" not in texts(root) and "Sport Two" not in texts(root))
+    # Sport Two lives in "Sports"; switch group with the group button.
+    for _ in range(8):
+        button = find(dump(), "groupButton")
+        if button is not None and "Sports" in button.get("text", ""):
             break
+        tap(button)
+        time.sleep(1.5)
     root, _ = wait_for("sport two schedule", lambda r: any("Live now on 107" in t for t in texts(r)), 20)
     check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
     screenshot("guide-provider-listing")
     key(4)
     time.sleep(1)
 
+    # ---------------------------------------------------------------- movies and series
+    # Reported on a real TV: movie groups were listed but opening one showed nothing, and there was no series.
+    root, _ = wait_for("home", lambda r: find(r, "tabMovies"), 15)
+    tap(find(root, "tabMovies"))
+    root, _ = wait_for("movie groups", lambda r: find(r, "title", text="Action"), 20)
+    check("movie groups are listed", root is not None, "; ".join(texts())[:300])
+    if root is not None:
+        tap(find(root, "title", text="Action"))
+        root, _ = wait_for("movies", lambda r: find(r, "title", text="Beach Movie (2021)") is not None, 20)
+        check("opening a movie group lists its movies", root is not None, "; ".join(texts())[:300])
+        shown = texts(root) if root is not None else []
+        check("a film called 'Sexy Beast' is not treated as adult", "Sexy Beast (2000)" in shown)
+        check("movies in an adult group stay hidden", "Blue film" not in shown)
+        screenshot("movies")
+    nav = dump()
+    series_tab = find(nav, "tabSeries")
+    movies_tab = find(nav, "tabMovies")
+    def tab_width(n):
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        return r - l
+    check("every tab fits on screen (the Series tab was once squeezed out of the top bar)",
+          series_tab is not None and movies_tab is not None and tab_width(series_tab) > 100 and tab_width(movies_tab) > 100,
+          "series=%s movies=%s" % (series_tab.get("bounds") if series_tab is not None else None, movies_tab.get("bounds") if movies_tab is not None else None))
+    tap(series_tab)
+    root, _ = wait_for("series", lambda r: find(r, "title", text="Beach Show"), 20)
+    check("series are listed", root is not None, "; ".join(texts())[:300])
+    screenshot("series")
+    tap(find(dump(), "tabLive"))
+    time.sleep(2)
+
     # ---------------------------------------------------------------- settings: adult toggle
     root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
     tap(find(root, "settings"))
     root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
     screenshot("settings")
+    check("settings shows the problem report section", reveal("problemReport") is not None)
     tap(reveal("hideAdult"))
     time.sleep(1)
     screenshot("settings-toggled")

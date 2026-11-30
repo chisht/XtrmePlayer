@@ -3,6 +3,8 @@ package app.xtrmeplayer.data
 import android.content.Context
 import app.xtrmeplayer.net.XtreamClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class SyncManager(context: Context) {
@@ -10,33 +12,64 @@ class SyncManager(context: Context) {
     private val db = PlayerDb.get(appContext)
     private val store = CredentialStore(appContext)
 
-    suspend fun refresh(includeEpg: Boolean = true): CatalogueCounts = withContext(Dispatchers.IO) {
+    /** [progress] is told what the sync is doing, in words the home screen can show. */
+    suspend fun refresh(includeEpg: Boolean = true, progress: (String) -> Unit = {}): CatalogueCounts =
+        // The periodic and the manual sync are separate jobs; never let two of them write at the same time.
+        gate.withLock { withContext(Dispatchers.IO) { run(includeEpg, progress) } }
+
+    private suspend fun run(includeEpg: Boolean, progress: (String) -> Unit): CatalogueCounts {
         val credentials = store.load()
         if (!credentials.configured) throw IllegalStateException("Provider account is not configured")
         val client = XtreamClient(credentials)
+        progress("Signing in…")
         client.account()
+        progress("Downloading channels…")
         val liveCategories = AdultFilter.categories(client.liveCategories())
         val channels = AdultFilter.channels(client.liveStreams(), liveCategories)
-        val vodCategories = AdultFilter.categories(runCatching { client.vodCategories() }.getOrDefault(emptyList()))
-        val movies = AdultFilter.media(runCatching { client.vodStreams() }.getOrDefault(emptyList()), vodCategories)
-        val seriesCategories = AdultFilter.categories(runCatching { client.seriesCategories() }.getOrDefault(emptyList()))
-        val series = AdultFilter.media(runCatching { client.series() }.getOrDefault(emptyList()), seriesCategories)
+        // Movies and series are optional (a live-only account has none), but a failure must be said, not hidden:
+        // a quiet empty list looked exactly like "this provider has no movies".
+        val warnings = mutableListOf<String>()
+        suspend fun <T> optional(what: String, load: suspend () -> List<T>): List<T> = try {
+            load()
+        } catch (e: Throwable) {
+            val reason = e.message ?: e.javaClass.simpleName
+            CrashLog.note(appContext, "Could not load $what", e)
+            warnings += "$what: $reason"
+            emptyList()
+        }
+        progress("Downloading movie groups…")
+        val vodCategories = AdultFilter.categories(optional("movie groups") { client.vodCategories() })
+        progress("Downloading movies…")
+        val movies = AdultFilter.media(optional("movies") { client.vodStreams() }, vodCategories)
+        progress("Downloading series…")
+        val seriesCategories = AdultFilter.categories(optional("series groups") { client.seriesCategories() })
+        val series = AdultFilter.media(optional("series") { client.series() }, seriesCategories)
+        progress("Saving ${channels.size} channels, ${movies.size} movies, ${series.size} series…")
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
         if (includeEpg) {
+            progress("Downloading the TV guide…")
             // A guide problem must never discard a good catalogue; record why instead so the UI can say.
             val status = try {
                 client.httpClient.newCall(client.xmlTvRequest()).execute().use { response ->
                     if (!response.isSuccessful) throw IllegalStateException("guide server returned HTTP ${response.code}")
                     val body = response.body ?: throw IllegalStateException("guide server sent nothing")
-                    val programmes = XmlTvImporter(db).import(body.byteStream())
+                    val programmes = XmlTvImporter(db).import(body.byteStream()) { n -> progress("Importing the TV guide… $n programmes") }
+                    progress("Matching the guide to your channels…")
                     val matched = db.epgMatchedChannels()
                     "$programmes programmes, $matched of ${channels.size} channels matched"
                 }
             } catch (e: Exception) {
+                CrashLog.note(appContext, "Guide update failed", e)
                 "failed: ${e.message ?: e.javaClass.simpleName}"
             }
             db.putMeta("epg_status", status)
         }
-        CatalogueCounts(channels.size, movies.size, series.size)
+        db.putMeta("sync_error", "")
+        db.putMeta("sync_warnings", warnings.joinToString("; "))
+        return CatalogueCounts(channels.size, movies.size, series.size)
+    }
+
+    private companion object {
+        val gate = Mutex()
     }
 }

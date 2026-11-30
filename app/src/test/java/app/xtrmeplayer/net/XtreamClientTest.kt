@@ -81,4 +81,34 @@ class XtreamClientTest {
         assertEquals(1704110400000L, listing.single().start)
         assertEquals(1704114000000L, listing.single().stop)
     }
+
+    @Test fun readsAHugeStreamListOneItemAtATime() = runBlocking {
+        val body = buildString {
+            append('[')
+            for (i in 1..30_000) {
+                if (i > 1) append(',')
+                append("""{"stream_id":$i,"name":"Movie $i","category_id":"10","container_extension":"mkv"}""")
+            }
+            append(']')
+        }
+        server.enqueue(MockResponse().setBody(body))
+        val movies = client.vodStreams()
+        assertEquals(30_000, movies.size)
+        assertEquals("Movie 30000", movies.last().name)
+        assertEquals(29_999, movies.last().position)
+    }
+
+    @Test fun fallsBackWhenTheListIsAnObjectKeyedById() = runBlocking {
+        val body = """{"a":{"series_id":5,"name":"Five","category_id":"1"},"b":{"series_id":6,"name":"Six","category_id":"1"}}"""
+        server.enqueue(MockResponse().setBody(body))  // the streaming attempt
+        server.enqueue(MockResponse().setBody(body))  // the whole-document fallback
+        assertEquals(listOf("Five", "Six"), client.series().map { it.name })
+    }
+
+    @Test fun streamsAGzippedListWithABomAndNoContentEncodingHeader() = runBlocking {
+        val json = "\uFEFF" + """[{"stream_id":1,"name":"One","category_id":"1"},{"stream_id":2,"name":"Two","category_id":"1"}]"""
+        val gz = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(json.toByteArray()) } }.toByteArray()
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(gz)))
+        assertEquals(listOf("One", "Two"), client.vodStreams().map { it.name })
+    }
 }

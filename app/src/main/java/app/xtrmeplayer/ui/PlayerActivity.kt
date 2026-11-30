@@ -75,6 +75,8 @@ class PlayerActivity : AppCompatActivity() {
             channels = list
             if (!restored) position = list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
             if (list.isEmpty()) { finish(); return }
+            // Live TV has nothing to pause or seek; the player's own control bar only sat on the picture and dimmed it.
+            binding.playerView.useController = false
             ensurePlayer()
             playChannel(position)
         } else {
