@@ -2,6 +2,8 @@ package app.xtrmeplayer.ui
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
+import app.xtrmeplayer.data.CrashLog
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -92,6 +94,12 @@ class MainActivity : AppCompatActivity() {
         loadData()
     }
 
+    /** A slow list load is recorded in Settings > Problem report, so a lagging screen can be reported with numbers. */
+    private fun noteIfSlow(started: Long) {
+        val took = SystemClock.elapsedRealtime() - started
+        if (took > 1500) CrashLog.note(this, "Slow list load: $took ms (mode $mode, group $categoryId, update running: $syncRunning)")
+    }
+
     private fun updateEmptyState(empty: Boolean) {
         binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
         binding.emptyState.text = if (syncRunning) "Loading your channels. The first download takes a few minutes and nothing can be browsed until the channel list is saved. After that you can watch while the TV guide finishes."
@@ -146,6 +154,7 @@ class MainActivity : AppCompatActivity() {
         itemsJob?.cancel() // a newer choice wins; an older, slower query must not overwrite it
         binding.emptyState.text = "Loading…"
         binding.emptyState.visibility = View.VISIBLE
+        val started = SystemClock.elapsedRealtime()
         itemsJob = lifecycleScope.launch {
             if (mode == "live") {
                 val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
@@ -153,6 +162,7 @@ class MainActivity : AppCompatActivity() {
                 binding.items.adapter = channelAdapter
                 channelAdapter.submitList(channels)
                 updateEmptyState(channels.isEmpty())
+                noteIfSlow(started)
             } else {
                 val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
