@@ -241,11 +241,18 @@ def run():
     check("channel up (DPAD_UP) from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
     if not zapped:
         diagnostics("DPAD_UP did not request channel 106")
-        key(166)  # KEYCODE_CHANNEL_UP: the same action on a remote that has a channel rocker
-        end = time.time() + 12
+        # Is it the key source? A real remote's arrows come from a D-pad device, not a keyboard.
+        shell("input", "dpad", "keyevent", "19", check=False)
+        end = time.time() + 10
         while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
             time.sleep(1)
-        print("info  CHANNEL_UP zapped to 106: %s" % ("/live/u/p%40ss/106.ts" in provider_log()))
+        print("info  DPAD-source UP zapped to 106: %s" % ("/live/u/p%40ss/106.ts" in provider_log()))
+        if "/live/u/p%40ss/106.ts" not in provider_log():
+            key(166)  # KEYCODE_CHANNEL_UP: the same action on a remote that has a channel rocker
+            end = time.time() + 12
+            while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
+                time.sleep(1)
+            print("info  CHANNEL_UP zapped to 106: %s" % ("/live/u/p%40ss/106.ts" in provider_log()))
     overlay = find(dump(), "channelTitle")
     print("info  overlay text: %s" % (overlay.get("text") if overlay is not None else "(already hidden)"))
     screenshot("player-106")
