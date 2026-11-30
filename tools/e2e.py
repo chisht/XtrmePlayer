@@ -151,6 +151,17 @@ def provider_log():
         return ""
 
 
+def diagnostics(title):
+    """Evidence for a failed step: what the provider was asked for and what the app logged."""
+    print("---- diagnostics: %s ----" % title)
+    lines = [l for l in provider_log().splitlines() if "/live/" in l or "player_api" in l]
+    print("provider requests (last 12):\n  " + "\n  ".join(lines[-12:]))
+    out = shell("logcat", "-d", check=False)
+    keep = [l for l in out.splitlines() if re.search(r"xtrmeplayer|ExoPlayer|AndroidRuntime|PlayerActivity|FATAL", l, re.I)]
+    print("app log (last 25):\n  " + "\n  ".join(keep[-25:]))
+    print("---- end diagnostics ----", flush=True)
+
+
 def save_dump(name):
     with open(os.path.join(OUT, name + ".txt"), "w") as f:
         f.write("\n".join(texts()))
@@ -224,15 +235,17 @@ def run():
     end = time.time() + 25
     while time.time() < end and "/live/u/p%40ss/106.ts" not in provider_log():
         time.sleep(1)
-    check("channel up from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)",
-          "/live/u/p%40ss/106.ts" in provider_log())
+    zapped = "/live/u/p%40ss/106.ts" in provider_log()
+    check("channel up from the first channel wraps to the last channel of the SAME group (106, not an earlier/adult one)", zapped)
+    if not zapped:
+        diagnostics("channel up did not request channel 106")
     overlay = find(dump(), "channelTitle")
     print("info  overlay text: %s" % (overlay.get("text") if overlay is not None else "(already hidden)"))
     screenshot("player-106")
     time.sleep(4)
     log = provider_log()
     check("player requested channel 101 and 106", "/live/u/p%40ss/101.ts" in log and "/live/u/p%40ss/106.ts" in log)
-    bad = [i for i in ("103", "105", "104", "107") if "/live/u/p%40ss/%s.ts" % i in log]
+    bad = [i for i in ("103", "105", "104", "107") if f"/live/u/p%40ss/{i}.ts" in log]
     check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
     resumed = shell("dumpsys", "activity", "activities", check=False)
     check("player activity is on screen", "PlayerActivity" in resumed)
