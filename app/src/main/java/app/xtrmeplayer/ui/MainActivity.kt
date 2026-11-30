@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         categoryAdapter = CategoryAdapter { selectCategory(it.id) }
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
+        guardFocus()
         scheduleAdapter = ProgrammeAdapter { shownChannel?.let(::onChannelClick) }
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
         binding.liveSchedule.adapter = scheduleAdapter
@@ -99,7 +100,7 @@ class MainActivity : AppCompatActivity() {
         syncRunning = on
         binding.syncProgress.visibility = if (on) View.VISIBLE else View.GONE
         binding.refresh.setText(if (on) R.string.updating_button else R.string.refresh)
-        if (on) binding.status.text = stage
+        if (on) { binding.status.visibility = View.VISIBLE; binding.status.text = stage }
     }
 
     override fun onStart() {
@@ -137,12 +138,12 @@ class MainActivity : AppCompatActivity() {
     private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*"))
 
     private fun selectMode(value: String) {
-        mode = value; categoryId = "*"
+        mode = value; categoryId = "*"; lastItemPos = -1
         loadData()
     }
 
     private fun selectCategory(value: String) {
-        categoryId = value
+        categoryId = value; lastItemPos = -1
         // Don't leave the previous group's list on screen while the new one loads: it looked like "all channels again".
         // submitList(null) clears at once. An empty list would be diffed against the old one in the background,
         // and diffing thousands of rows into a different group takes seconds on a TV, so the old list stayed up.
@@ -167,11 +168,16 @@ class MainActivity : AppCompatActivity() {
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
             val (guide, syncError, warnings) = withContext(Dispatchers.IO) { Triple(db.meta("epg_status"), db.meta("sync_error"), db.meta("sync_warnings")) }
-            if (!syncRunning) binding.status.text = when {
-                syncError.isNotBlank() -> "Last update failed: $syncError  ·  Press Refresh to try again"
-                lastSync == 0L -> getString(R.string.no_items)
-                else -> "Updated ${time(lastSync)}  ·  Guide: ${guide.ifBlank { "not downloaded yet" }}" +
-                    (if (warnings.isNotBlank()) "  ·  Could not load $warnings" else "  ·  Hold Select on a channel to favourite it")
+            if (!syncRunning) {
+                val problem = syncError.isNotBlank()
+                val empty = lastSync == 0L
+                // The routine "Updated … Guide: …" line lives in Settings now; the home screen only speaks up when something is wrong.
+                binding.status.visibility = if (problem || empty) View.VISIBLE else View.GONE
+                binding.status.text = when {
+                    problem -> "Last update failed: $syncError  ·  Press Refresh to try again"
+                    empty -> getString(R.string.no_items)
+                    else -> ""
+                }
             }
             loadItems()
         }
@@ -215,7 +221,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Position the user last rested on in the list, so focus can go back there if the TV drops it. */
+    private var lastItemPos = -1
+
+    /**
+     * When a list row is rebuilt under the cursor, Android hands focus to the first focusable view, the Search button.
+     * That is not a move the user made (focus came from nowhere), so put the cursor back on the row it was on.
+     */
+    private fun guardFocus() {
+        binding.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            if (old == null && new != null && lastItemPos >= 0 && new.id in setOf(R.id.search, R.id.refresh, R.id.settings)) {
+                binding.items.post {
+                    val pos = lastItemPos.coerceAtMost((binding.items.adapter?.itemCount ?: 1) - 1)
+                    binding.items.scrollToPosition(pos)
+                    binding.items.post { binding.items.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() }
+                }
+            }
+        }
+    }
+
     private fun onChannelFocused(channel: Channel) {
+        lastItemPos = visibleChannels.indexOfFirst { it.id == channel.id }
         showSchedule(channel)
         previewJob?.cancel()
         if (prefs.previewOnFocus && mini.channel?.id != channel.id) {

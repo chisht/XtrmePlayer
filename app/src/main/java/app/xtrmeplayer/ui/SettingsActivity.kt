@@ -1,6 +1,11 @@
 package app.xtrmeplayer.ui
 
 import android.content.Intent
+import app.xtrmeplayer.data.PlayerDb
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -39,6 +44,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         showReport()
         binding.buildInfo.text = BuildInfo.describe(this)
+        lifecycleScope.launch {
+            binding.syncInfo.text = withContext(Dispatchers.IO) {
+                val db = PlayerDb.get(this@SettingsActivity)
+                val last = db.lastSync()
+                if (last == 0L) "Not updated yet"
+                else "Updated ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(last))}  ·  Guide: ${db.meta("epg_status").ifBlank { "not downloaded yet" }}" +
+                    db.meta("sync_warnings").let { if (it.isNotBlank()) "  ·  Could not load $it" else "" }
+            }
+        }
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
     }

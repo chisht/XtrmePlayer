@@ -216,8 +216,6 @@ def run():
     check("adult group is not listed", not any("ADULTS" in t for t in seen))
 
     # ---------------------------------------------------------------- guide status and now/next
-    status = next((t for t in seen if t.startswith("Updated")), "")
-    check("guide status reports 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
     check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
     # Sport Two is the only channel in "Sports" and the XMLTV has nothing for it.
@@ -419,6 +417,9 @@ def run():
     tap(find(root, "settings"))
     root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
     screenshot("settings")
+    info = reveal("syncInfo")
+    status = info.get("text", "") if info is not None else ""
+    check("settings reports the guide: 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
     check("settings shows the problem report section", reveal("problemReport") is not None)
     # Android only updates an app in place when it is signed with the same key. The key in the repository must be
     # the one on the installed build, or every release would need an uninstall first.
