@@ -146,11 +146,12 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         arrayOf(id),
     ).use { if (it.moveToFirst()) it.channel() else null }
 
-    fun media(kind: String, categoryId: String? = null, hideAdult: Boolean = false): List<MediaItem> {
+    /** At most [limit] titles: a whole provider catalogue (100k+ films with plots) does not fit in a TV's app heap. Use search for the rest. */
+    fun media(kind: String, categoryId: String? = null, hideAdult: Boolean = false, limit: Int = MEDIA_LIST_LIMIT): List<MediaItem> {
         val table = if (kind == "movies") "movies" else "series"
         val filter = !categoryId.isNullOrBlank() && categoryId != "*"
         val result = readableDatabase.rawQuery(
-            "SELECT * FROM $table" + (if (filter) " WHERE category_id=?" else "") + " ORDER BY pos",
+            "SELECT * FROM $table" + (if (filter) " WHERE category_id=?" else "") + " ORDER BY pos LIMIT $limit",
             if (filter) arrayOf(categoryId) else emptyArray(),
         ).use { cursor -> cursor.map { it.media(table) } }
         return if (hideAdult) result.filterNot { it.adult } else result
@@ -275,6 +276,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
     }
 
     companion object {
+        const val MEDIA_LIST_LIMIT = 2000
         @Volatile private var instance: PlayerDb? = null
         fun get(context: Context) = instance ?: synchronized(this) {
             instance ?: PlayerDb(context.applicationContext).also { instance = it }
