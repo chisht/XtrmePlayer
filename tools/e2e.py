@@ -74,7 +74,13 @@ def center(n):
     return (l + r) // 2, (t + b) // 2
 
 
+class Abort(Exception):
+    pass
+
+
 def tap(n):
+    if n is None:
+        raise Abort("tried to tap an element that is not on screen")
     x, y = center(n)
     shell("input", "tap", str(x), str(y))
 
@@ -89,7 +95,8 @@ def wait_for(description, predicate, timeout=60, interval=1.5):
     while time.time() < end:
         root = dump()
         last = predicate(root)
-        if last:
+        # An ElementTree node with no children is falsy, so compare explicitly.
+        if last is not None and last is not False:
             return root, last
         time.sleep(interval)
     return None, None
@@ -121,114 +128,128 @@ def video_brightness(path):
     return float(m.group(1)) if m else -1.0
 
 
-# ---------------------------------------------------------------- setup / login
-shell("settings", "put", "global", "window_animation_scale", "0", check=False)
-shell("settings", "put", "global", "transition_animation_scale", "0", check=False)
-shell("settings", "put", "global", "animator_duration_scale", "0", check=False)
-shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
-shell("am", "start", "-n", PKG + "/.ui.SetupActivity")
-root, _ = wait_for("setup screen", lambda r: find(r, "server"), 30)
-check("setup screen opens", root is not None)
-screenshot("setup")
+def run():
+    # ---------------------------------------------------------------- setup / login
+    shell("settings", "put", "global", "window_animation_scale", "0", check=False)
+    shell("settings", "put", "global", "transition_animation_scale", "0", check=False)
+    shell("settings", "put", "global", "animator_duration_scale", "0", check=False)
+    shell("pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS", check=False)
+    shell("am", "start", "-n", PKG + "/.ui.SetupActivity")
+    root, _ = wait_for("setup screen", lambda r: find(r, "server"), 30)
+    check("setup screen opens", root is not None)
+    screenshot("setup")
 
-for field, value in (("server", "http://10.0.2.2:8080"), ("username", "u"), ("password", "p@ss")):
-    n = find(dump(), field)
-    tap(n)
-    shell("input", "text", value.replace(" ", "%s"))
-shell("input", "keyevent", "111", check=False)  # dismiss IME if one showed
-screenshot("setup-filled")
-tap(find(dump(), "connect"))
+    for field, value in (("server", "http://10.0.2.2:8080"), ("username", "u"), ("password", "p@ss")):
+        n = find(dump(), field)
+        tap(n)
+        shell("input", "text", value.replace(" ", "%s"))
+    shell("input", "keyevent", "111", check=False)  # dismiss IME if one showed
+    screenshot("setup-filled")
+    tap(find(dump(), "connect"))
 
-root, _ = wait_for("home with channels", lambda r: find(r, "title", text="News One"), 120)
-check("login succeeds and the channel list loads", root is not None, "; ".join(texts())[:300])
-time.sleep(3)  # let the guide import and the status line settle
-root = dump()
-screenshot("home")
-save_dump("home")
-seen = texts(root)
+    root, _ = wait_for("home with channels", lambda r: find(r, "title", text="News One"), 120)
+    check("login succeeds and the channel list loads", root is not None, "; ".join(texts())[:300])
+    time.sleep(3)  # let the guide import and the status line settle
+    root = dump()
+    screenshot("home")
+    save_dump("home")
+    seen = texts(root)
 
-# ---------------------------------------------------------------- adult hiding (the add-on's rules)
-check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
-check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in seen)
-check("adult group is not listed", not any("ADULTS" in t for t in seen))
+    # ---------------------------------------------------------------- adult hiding (the add-on's rules)
+    check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
+    check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in seen)
+    check("adult group is not listed", not any("ADULTS" in t for t in seen))
 
-# ---------------------------------------------------------------- guide status and now/next
-status = next((t for t in seen if t.startswith("Updated")), "")
-check("guide status reports 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
-check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
-check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
-root, _ = wait_for("provider fallback", lambda r: any("Live now on 107" in t for t in texts(r)), 30)
-check("channel with no guide data falls back to the provider's own listing", root is not None, "; ".join(texts())[:300])
-screenshot("home-guide-data")
+    # ---------------------------------------------------------------- guide status and now/next
+    status = next((t for t in seen if t.startswith("Updated")), "")
+    check("guide status reports 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
+    check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
+    check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
+    root, _ = wait_for("provider fallback", lambda r: any("Live now on 107" in t for t in texts(r)), 30)
+    check("channel with no guide data falls back to the provider's own listing", root is not None, "; ".join(texts())[:300])
+    screenshot("home-guide-data")
 
-# ---------------------------------------------------------------- zapping stays in the group
-tap(find(dump(), "title", text="News"))
-time.sleep(2)
-root = dump()
-names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
-check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
-tap(find(root, "title", text="News One"))
-root, _ = wait_for("player", lambda r: find(r, "channelTitle"), 30)
-check("player opens with the channel overlay", root is not None)
-time.sleep(6)
-shot = screenshot("player-101")
-brightness = video_brightness(shot)
-check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
-key(19)  # DPAD_UP = previous channel; first in the group, so this must wrap inside the group
-root, _ = wait_for("zap", lambda r: find(r, "channelTitle", contains="News Two"), 15)
-check("channel up from the first channel wraps to the last channel of the SAME group", root is not None,
-      "; ".join(texts())[:200])
-screenshot("player-106")
-time.sleep(4)
-log = provider_log()
-check("player requested channel 101 and 106", "/live/u/p%40ss/101.ts" in log and "/live/u/p%40ss/106.ts" in log)
-bad = [i for i in ("103", "105", "104", "107") if "/live/u/p%40ss/%s.ts" % i in log]
-check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
-resumed = shell("dumpsys", "activity", "activities", check=False)
-check("player activity is on screen", "PlayerActivity" in resumed)
-key(4)  # back
-time.sleep(1)
+    # ---------------------------------------------------------------- zapping stays in the group
+    tap(find(dump(), "title", text="News"))
+    time.sleep(2)
+    root = dump()
+    names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
+    check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
+    tap(find(root, "title", text="News One"))
+    root, _ = wait_for("player", lambda r: find(r, "channelTitle"), 30)
+    check("player opens with the channel overlay", root is not None)
+    time.sleep(6)
+    shot = screenshot("player-101")
+    brightness = video_brightness(shot)
+    check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
+    key(19)  # DPAD_UP = previous channel; first in the group, so this must wrap inside the group
+    root, _ = wait_for("zap", lambda r: find(r, "channelTitle", contains="News Two"), 15)
+    check("channel up from the first channel wraps to the last channel of the SAME group", root is not None,
+          "; ".join(texts())[:200])
+    screenshot("player-106")
+    time.sleep(4)
+    log = provider_log()
+    check("player requested channel 101 and 106", "/live/u/p%40ss/101.ts" in log and "/live/u/p%40ss/106.ts" in log)
+    bad = [i for i in ("103", "105", "104", "107") if "/live/u/p%40ss/%s.ts" % i in log]
+    check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
+    resumed = shell("dumpsys", "activity", "activities", check=False)
+    check("player activity is on screen", "PlayerActivity" in resumed)
+    key(4)  # back
+    time.sleep(1)
 
-# ---------------------------------------------------------------- guide screen
-root, _ = wait_for("home again", lambda r: find(r, "tabGuide"), 15)
-tap(find(root, "tabGuide"))
-root, _ = wait_for("guide", lambda r: find(r, "scheduleTitle", contains="News"), 20)
-check("guide opens with channel names and a schedule", root is not None, "; ".join(texts())[:200])
-check("schedule pane lists programmes with a NOW marker", root is not None and any(t == "NOW" for t in texts(root)))
-screenshot("guide")
-save_dump("guide")
-for _ in range(14):
-    key(20)  # DPAD_DOWN through the channel list
-    time.sleep(0.8)
-    if find(dump(), "scheduleTitle", text="Sport Two"):
-        break
-root, _ = wait_for("sport two schedule", lambda r: any("Live now on 107" in t for t in texts(r)), 20)
-check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
-screenshot("guide-provider-listing")
-key(4)
-time.sleep(1)
+    # ---------------------------------------------------------------- guide screen
+    root, _ = wait_for("home again", lambda r: find(r, "tabGuide"), 15)
+    tap(find(root, "tabGuide"))
+    root, _ = wait_for("guide", lambda r: find(r, "scheduleTitle", contains="News"), 20)
+    check("guide opens with channel names and a schedule", root is not None, "; ".join(texts())[:200])
+    check("schedule pane lists programmes with a NOW marker", root is not None and any(t == "NOW" for t in texts(root)))
+    screenshot("guide")
+    save_dump("guide")
+    for _ in range(14):
+        key(20)  # DPAD_DOWN through the channel list
+        time.sleep(0.8)
+        if find(dump(), "scheduleTitle", text="Sport Two") is not None:
+            break
+    root, _ = wait_for("sport two schedule", lambda r: any("Live now on 107" in t for t in texts(r)), 20)
+    check("guide shows the provider's listing for a channel with no XMLTV data", root is not None, "; ".join(texts())[:300])
+    screenshot("guide-provider-listing")
+    key(4)
+    time.sleep(1)
 
-# ---------------------------------------------------------------- settings: adult toggle
-root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
-tap(find(root, "settings"))
-root, _ = wait_for("settings", lambda r: find(r, "hideAdult"), 15)
-screenshot("settings")
-tap(find(root, "hideAdult"))
-time.sleep(1)
-tap(find(dump(), "close"))
-# The News group is still selected from the zapping test, so open the adult group that should now be listed.
-root, _ = wait_for("adult group listed", lambda r: find(r, "title", contains="ADULTS"), 30)
-check("turning the setting off lists the adult group again", root is not None, "; ".join(texts())[:300])
-if root is not None:
-    tap(find(root, "title", contains="ADULTS"))
-    root, _ = wait_for("adult channel listed", lambda r: "Hot XXX" in texts(r), 20)
-    check("and its channels", root is not None, "; ".join(texts())[:300])
-screenshot("home-adult-shown")
+    # ---------------------------------------------------------------- settings: adult toggle
+    root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
+    tap(find(root, "settings"))
+    root, _ = wait_for("settings", lambda r: find(r, "hideAdult"), 15)
+    screenshot("settings")
+    tap(find(root, "hideAdult"))
+    time.sleep(1)
+    tap(find(dump(), "close"))
+    # The News group is still selected from the zapping test, so open the adult group that should now be listed.
+    root, _ = wait_for("adult group listed", lambda r: find(r, "title", contains="ADULTS"), 30)
+    check("turning the setting off lists the adult group again", root is not None, "; ".join(texts())[:300])
+    if root is not None:
+        tap(find(root, "title", contains="ADULTS"))
+        root, _ = wait_for("adult channel listed", lambda r: "Hot XXX" in texts(r), 20)
+        check("and its channels", root is not None, "; ".join(texts())[:300])
+    screenshot("home-adult-shown")
+    crashes = [l for l in shell("logcat", "-d", "-b", "crash", check=False).splitlines() if PKG in l]
+    check("app did not crash", not crashes, "\n".join(crashes[:5]))
+    with open(os.path.join(OUT, "logcat.txt"), "w") as f:
+        f.write(shell("logcat", "-d", check=False))
 
-crashes = [l for l in shell("logcat", "-d", "-b", "crash", check=False).splitlines() if PKG in l]
-check("app did not crash", not crashes, "\n".join(crashes[:5]))
-with open(os.path.join(OUT, "logcat.txt"), "w") as f:
-    f.write(shell("logcat", "-d", check=False))
+
+try:
+    run()
+except Abort as e:
+    check("script reached every screen", False, str(e))
+    try:
+        screenshot("aborted")
+        save_dump("aborted")
+        print("screen at abort: " + "; ".join(texts())[:400])
+    except Exception:
+        pass
+except Exception as e:  # keep the artifact useful whatever goes wrong
+    check("script ran to the end", False, repr(e))
 
 print("\n%d check(s) failed" % len(failures) if failures else "\nall checks passed")
 sys.exit(1 if failures else 0)
