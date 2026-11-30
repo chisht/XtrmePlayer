@@ -224,6 +224,43 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         if (it.moveToFirst()) it.string(0) else ""
     }
 
+    // ------------------------------------------------------------------ search
+
+    /** A LIKE pattern for "contains [q]" with the wildcard characters in the text made literal. */
+    private fun containing(q: String) = "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+    fun searchChannels(q: String, hideAdult: Boolean, limit: Int = 200): List<Channel> {
+        if (q.isBlank()) return emptyList()
+        val rows = readableDatabase.rawQuery(
+            "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c " +
+                "WHERE c.name LIKE ? ESCAPE '\\' ORDER BY c.pos LIMIT ?", arrayOf(containing(q), limit.toString()),
+        ).use { cursor -> cursor.map { it.channel() } }
+        return if (hideAdult) rows.filterNot { it.adult } else rows
+    }
+
+    fun searchMedia(kind: String, q: String, hideAdult: Boolean, limit: Int = 200): List<MediaItem> {
+        if (q.isBlank()) return emptyList()
+        val table = if (kind == "movies") "movies" else "series"
+        val rows = readableDatabase.rawQuery(
+            "SELECT * FROM $table WHERE name LIKE ? ESCAPE '\\' ORDER BY pos LIMIT ?", arrayOf(containing(q), limit.toString()),
+        ).use { cursor -> cursor.map { it.media(table) } }
+        return if (hideAdult) rows.filterNot { it.adult } else rows
+    }
+
+    /** Programmes whose title contains [q] and that have not finished yet. `channelId` is the XMLTV channel key. */
+    fun programmesMatching(q: String, from: Long, limit: Int = 400): List<Programme> {
+        if (q.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT channel,start,stop,title,description FROM programmes WHERE title LIKE ? ESCAPE '\\' AND stop>? ORDER BY start LIMIT ?",
+            arrayOf(containing(q), from.toString(), limit.toString()),
+        ).use { cursor -> cursor.map { it.programme() } }
+    }
+
+    /** The normalised display names the XMLTV file gave this guide channel (used to find channels without a guide id). */
+    fun epgNamesFor(channelKey: String): List<String> = readableDatabase.rawQuery(
+        "SELECT name FROM epg_names WHERE channel=?", arrayOf(channelKey.lowercase()),
+    ).use { cursor -> cursor.map { it.string(0) } }
+
     fun programmeCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM programmes", null).use {
         if (it.moveToFirst()) it.getLong(0) else 0
     }

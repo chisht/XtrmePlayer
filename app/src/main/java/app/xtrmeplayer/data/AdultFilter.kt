@@ -45,4 +45,20 @@ class AppPrefs(context: Context) {
     var previewOnFocus: Boolean
         get() = prefs.getBoolean("preview_on_focus", false)
         set(value) { prefs.edit().putBoolean("preview_on_focus", value).apply() }
+
+    /** Earlier searches, newest first, kept separately for each kind of search ("all" and "guide"). */
+    fun searches(kind: String): List<String> = prefs.getString("search_$kind", "")!!.split('\n').filter { it.isNotBlank() }
+
+    fun addSearch(kind: String, term: String) {
+        val clean = term.trim().replace('\n', ' ')
+        if (clean.isEmpty()) return
+        val updated = (listOf(clean) + searches(kind).filterNot { it.equals(clean, ignoreCase = true) }).take(15)
+        prefs.edit().putString("search_$kind", updated.joinToString("\n")).apply()
+    }
+
+    fun removeSearch(kind: String, term: String) {
+        prefs.edit().putString("search_$kind", searches(kind).filterNot { it == term }.joinToString("\n")).apply()
+    }
+
+    fun clearSearches(kind: String) { prefs.edit().remove("search_$kind").apply() }
 }

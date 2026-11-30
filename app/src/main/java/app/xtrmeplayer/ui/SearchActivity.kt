@@ -1,0 +1,221 @@
+package app.xtrmeplayer.ui
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.PlayerDb
+import app.xtrmeplayer.data.SearchIndex
+import app.xtrmeplayer.databinding.ActivitySearchBinding
+import app.xtrmeplayer.databinding.RowHeaderBinding
+import app.xtrmeplayer.databinding.RowResultBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Two searches, as in the Kodi add-on: one across channels, movies and series, and one for programme titles in the
+ * TV guide ("On now" and "Coming up"). Earlier searches are kept for each.
+ */
+class SearchActivity : AppCompatActivity() {
+    private lateinit var binding: ActivitySearchBinding
+    private val db by lazy { PlayerDb.get(this) }
+    private val prefs by lazy { AppPrefs(this) }
+    private val adapter = ResultAdapter()
+    private var guideMode = false
+    private var job: Job? = null
+    private var index: SearchIndex? = null
+
+    private val kind get() = if (guideMode) "guide" else "all"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivitySearchBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+        binding.results.layoutManager = LinearLayoutManager(this)
+        binding.results.adapter = adapter
+        binding.close.setOnClickListener { finish() }
+        for (pill in listOf(binding.searchAll, binding.searchGuide)) pill.scaleOnFocus(1.06f)
+        binding.close.scaleOnFocus(1.05f)
+        binding.searchAll.setOnClickListener { setMode(false) }
+        binding.searchGuide.setOnClickListener { setMode(true) }
+        binding.query.doAfterTextChanged { schedule() }
+        binding.query.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_SEARCH || action == EditorInfo.IME_ACTION_DONE) {
+                remember()
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(binding.query.windowToken, 0)
+                true
+            } else false
+        }
+        setMode(false)
+        binding.query.requestFocus()
+    }
+
+    private fun setMode(guide: Boolean) {
+        guideMode = guide
+        binding.searchAll.isSelected = !guide
+        binding.searchGuide.isSelected = guide
+        binding.query.hint = if (guide) "Part of a programme title, for example news" else "Part of a channel, movie or series name"
+        search()
+    }
+
+    private fun schedule() {
+        job?.cancel()
+        job = lifecycleScope.launch { delay(350); search() }
+    }
+
+    private fun remember() { prefs.addSearch(kind, binding.query.text.toString()) }
+
+    private fun search() {
+        val q = binding.query.text.toString().trim()
+        if (q.length < 2) { showHistory(); return }
+        job?.cancel()
+        job = lifecycleScope.launch {
+            val rows = withContext(Dispatchers.IO) { if (guideMode) searchGuide(q) else searchLibrary(q) }
+            adapter.rows = rows
+            val count = rows.count { it is Row.Item }
+            binding.searchStatus.text = if (count == 0) "Nothing found for \"$q\"" + (if (guideMode) guideRange() else "") else "$count results"
+        }
+    }
+
+    private fun showHistory() {
+        val terms = prefs.searches(kind)
+        val rows = mutableListOf<Row>()
+        if (terms.isNotEmpty()) {
+            rows += Row.Header("Recent searches")
+            terms.forEach { term ->
+                rows += Row.Item(term, "Select to search again  ·  hold to remove", onLongClick = { prefs.removeSearch(kind, term); showHistory() }) {
+                    binding.query.setText(term); binding.query.setSelection(term.length)
+                }
+            }
+            rows += Row.Item("Clear search history", "") { prefs.clearSearches(kind); showHistory() }
+        }
+        adapter.rows = rows
+        binding.searchStatus.text = if (terms.isEmpty()) "Type at least two letters" else ""
+    }
+
+    private fun guideRange(): String {
+        val count = db.programmeCount()
+        return if (count == 0L) "  ·  the TV guide has not been downloaded yet" else ""
+    }
+
+    // ------------------------------------------------------------------ the two searches
+
+    private fun searchLibrary(q: String): List<Row> {
+        val hide = prefs.hideAdult
+        val rows = mutableListOf<Row>()
+        val channels = db.searchChannels(q, hide)
+        if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
+        channels.forEach { c ->
+            rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch") {
+                remember(); startActivity(PlayerActivity.channelIntent(this, c.id, "*", false))
+            }
+        }
+        val movies = db.searchMedia("movies", q, hide)
+        if (movies.isNotEmpty()) rows += Row.Header("Movies (${movies.size})")
+        movies.forEach { m ->
+            rows += Row.Item(m.name, listOf("Movie", m.rating.takeIf { it.isNotBlank() }?.let { "rated $it" }).filterNotNull().joinToString("  ·  ")) {
+                remember(); startActivity(PlayerActivity.mediaIntent(this, m.id))
+            }
+        }
+        val series = db.searchMedia("series", q, hide)
+        if (series.isNotEmpty()) rows += Row.Header("Series (${series.size})")
+        series.forEach { s ->
+            rows += Row.Item(s.name, "Series  ·  select to see the episodes") {
+                remember(); startActivity(SeriesActivity.intent(this, s.id, s.name))
+            }
+        }
+        return rows
+    }
+
+    private fun searchGuide(q: String): List<Row> {
+        val hide = prefs.hideAdult
+        val idx = index ?: SearchIndex(db, db.channels(hideAdult = hide)).also { index = it }
+        val now = System.currentTimeMillis()
+        val onNow = mutableListOf<Row.Item>()
+        val upcoming = mutableListOf<Row.Item>()
+        for (p in db.programmesMatching(q, now)) {
+            for (channel in idx.channelsFor(p.channelId).take(2)) {
+                val label = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+                if (p.start <= now) {
+                    onNow += Row.Item(p.title, "$label  ·  until ${time(p.stop)}") {
+                        remember(); startActivity(PlayerActivity.channelIntent(this, channel.id, "*", false))
+                    }
+                } else {
+                    upcoming += Row.Item(p.title, "$label  ·  ${whenText(p.start, now)}") {
+                        Toast.makeText(this, "Starts ${whenText(p.start, now)} on ${channel.name}. Open the TV guide to see it in the grid.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        val rows = mutableListOf<Row>()
+        if (onNow.isNotEmpty()) { rows += Row.Header("On now (${onNow.size})"); rows += onNow }
+        if (upcoming.isNotEmpty()) { rows += Row.Header("Coming up (${upcoming.size})"); rows += upcoming }
+        return rows
+    }
+
+    private fun whenText(start: Long, now: Long): String {
+        val minutes = (start - now) / 60_000
+        val day = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(start))
+        return when {
+            minutes < 60 -> "${time(start)}  (in $minutes min)"
+            minutes < 24 * 60 -> "today ${time(start)}"
+            else -> "$day ${time(start)}"
+        }
+    }
+
+    // ------------------------------------------------------------------ list
+
+    sealed interface Row {
+        data class Header(val text: String) : Row
+        class Item(val title: String, val subtitle: String, val onLongClick: (() -> Unit)? = null, val onClick: () -> Unit) : Row
+    }
+
+    private inner class ResultAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        var rows: List<Row> = emptyList()
+            set(value) { field = value; notifyDataSetChanged() }
+
+        override fun getItemCount() = rows.size
+        override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val inflater = LayoutInflater.from(parent.context)
+            return if (viewType == 0) object : RecyclerView.ViewHolder(RowHeaderBinding.inflate(inflater, parent, false).root) {}
+            else object : RecyclerView.ViewHolder(RowResultBinding.inflate(inflater, parent, false).root.also { it.scaleOnFocus(1.02f) }) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            when (val row = rows[position]) {
+                is Row.Header -> (holder.itemView as TextView).text = row.text
+                is Row.Item -> {
+                    val b = RowResultBinding.bind(holder.itemView)
+                    b.resultTitle.text = row.title
+                    b.resultSub.text = row.subtitle
+                    b.resultSub.visibility = if (row.subtitle.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
+                    holder.itemView.setOnClickListener { row.onClick() }
+                    holder.itemView.setOnLongClickListener { row.onLongClick?.let { it(); true } ?: false }
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun intent(context: Context) = Intent(context, SearchActivity::class.java)
+    }
+}

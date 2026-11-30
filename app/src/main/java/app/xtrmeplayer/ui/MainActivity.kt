@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         binding.items.layoutManager = LinearLayoutManager(this)
         binding.items.adapter = channelAdapter
         binding.refresh.setOnClickListener { refresh() }
+        binding.search.setOnClickListener { startActivity(SearchActivity.intent(this)) }
         binding.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         pills.forEachIndexed { index, pill ->
             pill.scaleOnFocus(1.06f)
@@ -77,7 +78,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        binding.refresh.scaleOnFocus(1.06f); binding.settings.scaleOnFocus(1.06f)
+        binding.refresh.scaleOnFocus(1.06f); binding.settings.scaleOnFocus(1.06f); binding.search.scaleOnFocus(1.06f)
         markTab()
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
             val info = infos?.firstOrNull() ?: return@observe

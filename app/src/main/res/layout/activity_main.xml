@@ -3,6 +3,7 @@
         <ImageView android:layout_width="34dp" android:layout_height="34dp" android:src="@drawable/ic_tv" android:contentDescription="@null" />
         <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:text="@string/app_name" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/text_primary" android:maxLines="1" android:ellipsize="end" />
         <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:format12Hour="h:mm a" android:format24Hour="HH:mm" android:textColor="@color/text_secondary" android:textSize="17sp" android:layout_marginEnd="16dp" />
+        <Button android:id="@+id/search" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="Search" android:layout_marginEnd="8dp" />
         <Button android:id="@+id/refresh" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="@string/refresh" android:layout_marginEnd="8dp" />
         <Button android:id="@+id/settings" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="@string/settings" />
     </LinearLayout>
