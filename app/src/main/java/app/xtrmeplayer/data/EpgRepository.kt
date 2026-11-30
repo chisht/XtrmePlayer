@@ -1,0 +1,77 @@
+package app.xtrmeplayer.data
+
+import android.content.Context
+import app.xtrmeplayer.net.XtreamClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Now/next and schedules for a channel. Reads the imported XMLTV guide first (matching by guide id,
+ * then by channel name) and, when that has nothing, asks the provider for the channel's own listing,
+ * a few at a time, caching the answer so scrolling a long list stays light.
+ */
+class EpgRepository private constructor(context: Context) {
+    private val appContext = context.applicationContext
+    private val db = PlayerDb.get(appContext)
+    private val remote = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val gate = Semaphore(3)
+
+    private fun client(): XtreamClient? = try {
+        CredentialStore(appContext).load().takeIf { it.configured }?.let { XtreamClient(it) }
+    } catch (_: Exception) { null }
+
+    private fun cached(channel: Channel, now: Long): List<Programme> =
+        remote[channel.id]?.takeIf { now - it.first < TTL_MS }?.second?.filter { it.stop > now } ?: emptyList()
+
+    /** Fast, main-thread-safe lookup: guide first, then whatever the provider already told us. */
+    fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> =
+        db.nowNext(channel, now).ifEmpty { cached(channel, now).take(2) }
+
+    /** True when a provider lookup could still add something for this channel. */
+    fun canFetch(channel: Channel) = remote[channel.id] == null && db.epgKey(channel) == null
+
+    /** Fetch the provider's listing for [channel] in the background, then call [onDone] on the caller's dispatcher. */
+    fun request(scope: CoroutineScope, channel: Channel, onDone: () -> Unit) {
+        if (!canFetch(channel) || !inFlight.add(channel.id)) return
+        scope.launch {
+            try {
+                gate.withPermit {
+                    val listing = withContext(Dispatchers.IO) {
+                        try { client()?.shortEpg(channel.id, 8) ?: emptyList() } catch (_: Exception) { emptyList() }
+                    }
+                    remote[channel.id] = System.currentTimeMillis() to listing
+                }
+                onDone()
+            } finally { inFlight.remove(channel.id) }
+        }
+    }
+
+    /** Programmes between [from] and [to] for a schedule view. Suspends for the provider fallback. */
+    suspend fun schedule(channel: Channel, from: Long, to: Long): List<Programme> {
+        val guide = withContext(Dispatchers.IO) { db.programmes(channel, from, to) }
+        if (guide.isNotEmpty()) return guide
+        val now = System.currentTimeMillis()
+        remote[channel.id]?.takeIf { now - it.first < TTL_MS }?.let { entry ->
+            return entry.second.filter { it.stop > from && it.start < to }
+        }
+        val listing = withContext(Dispatchers.IO) {
+            gate.withPermit { try { client()?.shortEpg(channel.id, 12) ?: emptyList() } catch (_: Exception) { emptyList() } }
+        }
+        remote[channel.id] = now to listing
+        return listing.filter { it.stop > from && it.start < to }
+    }
+
+    companion object {
+        private const val TTL_MS = 10 * 60_000L
+        @Volatile private var instance: EpgRepository? = null
+        fun get(context: Context): EpgRepository = instance ?: synchronized(this) {
+            instance ?: EpgRepository(context).also { instance = it }
+        }
+    }
+}
