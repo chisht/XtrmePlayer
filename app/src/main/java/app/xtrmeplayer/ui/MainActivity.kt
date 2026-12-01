@@ -124,6 +124,18 @@ class MainActivity : AppCompatActivity() {
         startupPending = savedInstanceState == null && prefs.resumeLast
         if (savedInstanceState == null) syncTraktInBackground()
         guardFocus()
+        // The picture is 16:9 and centred in its column. A fixed height made it a wide, short strip.
+        binding.livePanel.addOnLayoutChangeListener { panel, _, _, _, _, _, _, _, _ ->
+            val room = panel.width - panel.paddingLeft - panel.paddingRight
+            if (room <= 0) return@addOnLayoutChangeListener
+            val width = minOf(room, (panel.height * 0.45f * 16f / 9f).toInt())
+            val frame = binding.miniFrame.layoutParams as android.widget.LinearLayout.LayoutParams
+            val height = width * 9 / 16
+            if (frame.width != width || frame.height != height) {
+                frame.width = width; frame.height = height
+                binding.miniFrame.post { binding.miniFrame.layoutParams = frame }
+            }
+        }
         scheduleAdapter = ProgrammeAdapter(::onProgrammeClick, ::scheduleOptions)
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
         binding.liveSchedule.adapter = scheduleAdapter
