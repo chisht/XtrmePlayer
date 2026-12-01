@@ -1,6 +1,7 @@
 package app.xtrmeplayer.ui
 
 import android.content.Intent
+import app.xtrmeplayer.data.syncWatched
 import app.xtrmeplayer.data.PlayerDb
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
