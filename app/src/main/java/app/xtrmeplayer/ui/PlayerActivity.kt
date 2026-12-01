@@ -66,6 +66,23 @@ class PlayerActivity : AppCompatActivity() {
     private var traktStarted = false
     private val trakt by lazy { app.xtrmeplayer.data.TraktClient(app.xtrmeplayer.data.TraktStore(this)) }
     private val retryPlayback = Runnable { player?.let { it.prepare(); it.playWhenReady = true } }
+
+    // After switching channels the decoder sometimes fails to start the picture: the sound plays, the screen stays blank,
+    // and it stays that way. If no picture has appeared a few seconds after a live stream is ready, start the player afresh.
+    private var frameSeen = false
+    private var recoveries = 0
+    private val checkPicture = Runnable {
+        val exo = player ?: return@Runnable
+        if (currentLive && !frameSeen && exo.playbackState == Player.STATE_READY && recoveries < 2) {
+            recoveries++
+            app.xtrmeplayer.data.CrashLog.note(this, "No picture after switching channel (sound only): restarting the player ($recoveries of 2)")
+            exo.removeListener(playerListener)
+            binding.playerView.player = null
+            exo.release()
+            player = null
+            currentUrl?.let { play(it, true) }
+        }
+    }
     private val numberEntry by lazy {
         NumberEntry.onMainThread(
             onShow = { binding.channelTitle.text = "Channel $it"; showOverlay() },
@@ -152,6 +169,7 @@ class PlayerActivity : AppCompatActivity() {
     private val playerListener = object : Player.Listener {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
                 override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
+                override fun onRenderedFirstFrame() { frameSeen = true; recoveries = 0 }
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) retries = 0
                     if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
@@ -188,6 +206,7 @@ class PlayerActivity : AppCompatActivity() {
             if (visibility == View.VISIBLE) refreshStreamInfo()
         })
         exo.addListener(playerListener)
+        PlayerFactory.refit(binding.playerView, exo)
     }
 
     private fun playChannel(index: Int, adopted: Boolean = false) {
@@ -318,6 +337,9 @@ class PlayerActivity : AppCompatActivity() {
     private fun play(url: String, live: Boolean) {
         currentUrl = url
         currentLive = live
+        frameSeen = false
+        binding.playerView.removeCallbacks(checkPicture)
+        if (live) binding.playerView.postDelayed(checkPicture, 6_000)
         val item = MediaItem.Builder().setUri(url)
             .setMimeType(if (live) MimeTypes.VIDEO_MP2T else null)
             .build()
