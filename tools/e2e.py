@@ -381,6 +381,27 @@ def run():
     key(4)  # back
     time.sleep(1)
 
+    # ---------------------------------------------------------------- the sequence that showed "2 of 2" on a real TV
+    # Full screen, Back, Down, OK, OK: the connection count must stay at one stream the whole way.
+    def dpad(code):
+        shell("input", "dpad", "keyevent", str(code), check=False)
+    dpad(4)
+    root, _ = wait_for("back on Live TV", lambda r: find(r, "miniFrame") is not None, 15)
+    time.sleep(3)
+    check("Back from full screen leaves one stream open", open_streams() == 1, "open streams: %s" % open_streams())
+    dpad(20)
+    time.sleep(1)
+    dpad(23)
+    time.sleep(5)
+    check("choosing another channel keeps one stream open", open_streams() == 1, "open streams: %s" % open_streams())
+    dpad(23)
+    root, _ = wait_for("full screen again", lambda r: find(r, "playerView"), 20)
+    time.sleep(6)
+    check("OK on it again goes full screen with one stream open", root is not None and open_streams() == 1,
+          "player: %s, open streams: %s" % (root is not None, open_streams()))
+    key(4)
+    time.sleep(2)
+
     # ---------------------------------------------------------------- guide screen (grid + mini player)
     open_section("hubGuide")
     root, _ = wait_for("guide", lambda r: find(r, "guideTime", contains="News One") is not None and find(r, "guideTitle", contains="show") is not None, 25)
