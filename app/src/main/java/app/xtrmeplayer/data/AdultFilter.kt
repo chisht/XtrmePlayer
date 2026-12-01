@@ -84,6 +84,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getString(s("last_group"), "")!!
         set(value) { prefs.edit().putString(s("last_group"), value).apply() }
 
+    /** Put movies and episodes that were started but not finished in the Google TV home screen's Continue Watching row. */
+    var watchNext: Boolean
+        get() = prefs.getBoolean("watch_next", false)
+        set(value) { prefs.edit().putBoolean("watch_next", value).apply() }
+
     /** With two or more providers: ask which one to use each time the app starts. */
     var askProviderAtStart: Boolean
         get() = prefs.getBoolean("ask_provider", false)

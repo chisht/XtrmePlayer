@@ -360,7 +360,10 @@ class PlayerActivity : AppCompatActivity() {
         val position = p.currentPosition
         startPositionMs = if (WatchProgress.finished(position, duration)) 0 else position
         val title = watchTitle; val series = watchSeries
-        lifecycleScope.launch(Dispatchers.IO) { db.saveWatch(key, title, position, duration, series) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            db.saveWatch(key, title, position, duration, series)
+            app.xtrmeplayer.data.WatchNext.update(this@PlayerActivity, key, title, position, duration, series)
+        }
     }
 
     private var seekStreak = 0
