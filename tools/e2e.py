@@ -234,8 +234,10 @@ def run():
                 return n
         return None
 
-    root = dump()
-    tap(find(root, "title", text="News One"))
+    root, _ = wait_for("Bulk group", lambda r: find(r, "title", text="Bulk"), 20)
+    tap(find(root, "title", text="Bulk"))
+    root, _ = wait_for("Bulk channels", lambda r: find(r, "title", text="Bulk 01"), 20)
+    tap(find(root, "title", text="Bulk 01"))
     time.sleep(1.5)
     sequence = [("20", 30), ("19", 12), ("20", 30), ("19", 20), ("20", 25), ("19", 8)]
     lost = []
@@ -245,17 +247,14 @@ def run():
         node = focused_row(dump())
         names = [d.get("text", "") for d in node.iter()] if node is not None else []
         where = rid(node) if node is not None else "nothing"
-        on_row = any(t.startswith("Bulk") or t in ("News One", "Cartoons", "Adult Swim", "UK | News Two HD", "Sport Two") or "Sport" in t for t in names)
+        on_row = any(t.startswith("Bulk") for t in names)
         if where in chrome or not on_row:
             lost.append("%s x%s -> focus on %s %s" % ("down" if code == "20" else "up", count, where, names[:3]))
     check("fast Up/Down keeps the cursor in the channel list (never jumps to a tab or Search)", not lost, "; ".join(lost))
     screenshot("fast-keys")
-    # Back to the top so the rest of the run sees the list as before.
-    for _ in range(12):
-        if find(dump(), "title", text="News One") is not None:
-            break
-        shell("input", "keyevent", *(["19"] * 10))
-        time.sleep(0.6)
+    # Show the group list again, as the rest of the run expects.
+    tap(find(dump(), "tabLive"))
+    time.sleep(1.5)
 
     # ---------------------------------------------------------------- guide status and now/next
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
