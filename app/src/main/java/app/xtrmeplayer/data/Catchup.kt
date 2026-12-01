@@ -24,6 +24,16 @@ object Catchup {
     /** Extra minutes asked for after the scheduled end, because programmes often overrun (the Kodi add-on pads by 5 too). */
     const val PAD_MINUTES = 5
 
+    /**
+     * The schedule with its past part taken from the provider's archive listing, because that is the part the provider can
+     * replay. The guide keeps what is on now and later. With no archive listing the guide is left as it is.
+     */
+    fun merge(guide: List<Programme>, archive: List<Programme>, now: Long): List<Programme> {
+        val past = archive.filter { it.stop <= now }
+        if (past.isEmpty()) return guide
+        return (past + guide.filter { it.stop > now }).sortedBy { it.start }
+    }
+
     fun minutes(programme: Programme, pad: Int = 0): Int =
         (Math.ceil((programme.stop - programme.start) / 60_000.0).toInt() + pad).coerceAtLeast(1)
 

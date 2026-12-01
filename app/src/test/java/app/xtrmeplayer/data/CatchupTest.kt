@@ -38,6 +38,18 @@ class CatchupTest {
         assertEquals(65, Catchup.minutes(programme(now), Catchup.PAD_MINUTES))
     }
 
+    @Test fun pastComesFromTheArchiveListingAndTheGuideKeepsNowAndLater() {
+        val old = programme(now - 5 * hour).copy(title = "Archive A")
+        val older = programme(now - 3 * hour).copy(title = "Archive B")
+        val guidePast = programme(now - 2 * hour).copy(title = "Guide past")
+        val onNow = programme(now - hour / 2).copy(title = "Now")
+        val later = programme(now + hour).copy(title = "Later")
+        val merged = Catchup.merge(listOf(guidePast, onNow, later), listOf(old, older, onNow), now)
+        assertEquals(listOf("Archive A", "Archive B", "Now", "Later"), merged.map { it.title })
+        // No archive listing: the guide is used as it is.
+        assertEquals(listOf("Guide past", "Now", "Later"), Catchup.merge(listOf(guidePast, onNow, later), emptyList(), now).map { it.title })
+    }
+
     @Test fun providerListingTimesAreNormalised() {
         assertEquals("2026-12-01:21-30", Catchup.normaliseStart("2026-12-01 21:30:00"))
         assertEquals("2026-12-01:21-30", Catchup.normaliseStart("2026-12-01:21-30"))
