@@ -187,6 +187,9 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (mode == "live") mini.adoptReturned() // the stream the full-screen player gave back
         markTab()
+        // Coming back from full screen (or another screen) the lists are reloaded, and the cursor would fall to the
+        // first row. Put it back on the row it was on.
+        if (lastItemPos >= 0 && !groupsShown) focusItemsWhenLoaded = true
         loadData()
     }
 
@@ -324,7 +327,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
-                mediaAdapter.submitList(media)
+                mediaAdapter.submitList(media) {
+                    if (focusItemsWhenLoaded) { focusItemsWhenLoaded = false; restoreItemFocus() }
+                }
                 mediaAdapter.setWatch(watched)
                 updateEmptyState(media.isEmpty())
             }
