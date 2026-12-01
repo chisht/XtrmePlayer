@@ -539,6 +539,28 @@ def run():
     info = reveal("syncInfo")
     status = info.get("text", "") if info is not None else ""
     check("settings reports the guide: 81 programmes and 3 matched channels (of 67)", "Guide: 81 programmes, 3 of 67 channels matched" in status, status)
+    # Choices are lists to pick from, not buttons that step through values.
+    tap(reveal("startIn"))
+    root, _ = wait_for("start-screen choices", lambda r: find(r, None, text="Live TV") is not None, 10)
+    check("'Open the app on' opens a list of choices", root is not None, "; ".join(texts())[:200])
+    if root is not None:
+        tap(find(root, None, text="Live TV"))
+        time.sleep(1)
+        button = reveal("startIn")
+        check("choosing Live TV changes the setting", button is not None and "Live TV" in button.get("text", ""), button.get("text", "") if button is not None else "")
+        tap(button)
+        root, _ = wait_for("start-screen choices again", lambda r: find(r, None, text="The main menu") is not None, 10)
+        if root is not None:
+            tap(find(root, None, text="The main menu"))
+            time.sleep(1)
+    tap(reveal("previewDelay"))
+    root, _ = wait_for("delay choices", lambda r: find(r, None, text="8 seconds") is not None, 10)
+    check("'Wait before playing' opens a list of choices", root is not None, "; ".join(texts())[:200])
+    if root is not None:
+        tap(find(root, None, text="8 seconds"))
+        time.sleep(1)
+        button = reveal("previewDelay")
+        check("choosing 8 seconds changes the setting", button is not None and "8 s" in button.get("text", ""), button.get("text", "") if button is not None else "")
     check("settings shows the problem report section", reveal("problemReport") is not None)
     # Android only updates an app in place when it is signed with the same key. The key in the repository must be
     # the one on the installed build, or every release would need an uninstall first.
