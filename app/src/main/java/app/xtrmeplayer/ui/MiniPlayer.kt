@@ -38,6 +38,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
 
     fun play(channel: Channel) {
         this.channel = channel
+        app.xtrmeplayer.data.AppPrefs(context).noteChannel(channel)
         starting?.cancel() // the latest channel wins
         starting = scope.launch {
             val blocked = withContext(Dispatchers.IO) { ConnectionGate.blocked(context, ownOpen = player != null) }

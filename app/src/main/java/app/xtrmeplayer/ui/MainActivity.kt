@@ -50,6 +50,20 @@ class MainActivity : AppCompatActivity() {
     private var syncRunning = false
     private var shownThisSync = false
     private var currentTab = 0
+    private var startupPending = false
+    private val numberEntry by lazy {
+        NumberEntry.onMainThread(
+            onShow = { binding.liveTitle.text = "Channel $it"; binding.liveSub.text = "Type the number, then wait" },
+            onCommit = { n ->
+                val found = visibleChannels.firstOrNull { it.number == n }
+                if (found != null) tuneTo(found) else {
+                    Toast.makeText(this, "No channel $n in this list", Toast.LENGTH_SHORT).show()
+                    shownChannel?.let(::showSchedule)
+                }
+            },
+            onRecall = ::recallChannel,
+        )
+    }
     private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         categoryAdapter = CategoryAdapter({ selectCategory(it.id) }, ::groupOptions)
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
+        startupPending = savedInstanceState == null && prefs.resumeLast
         guardFocus()
         scheduleAdapter = ProgrammeAdapter({ shownChannel?.let(::onChannelClick) }, { programmeOptions(this, it.title) })
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
@@ -203,6 +218,11 @@ class MainActivity : AppCompatActivity() {
                 channelAdapter.submitList(channels)
                 updateEmptyState(channels.isEmpty())
                 noteIfSlow(started)
+                // First list of a fresh start: tune the last non-adult channel watched.
+                if (startupPending && channels.isNotEmpty() && categoryId == "*") {
+                    startupPending = false
+                    channels.firstOrNull { it.id == prefs.lastChannelId }?.takeIf { !it.adult }?.let(::tuneTo)
+                }
             } else {
                 setLivePanel(false)
                 val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
@@ -276,6 +296,10 @@ class MainActivity : AppCompatActivity() {
 
     /** CH and Page +/- move the list a screen at a time, as in the guide. Changing channel is for the full-screen player. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (mode == "live" && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val digit = NumberEntry.digitOf(event.keyCode)
+            if (digit >= 0) { numberEntry.digit(digit); return true }
+        }
         if (event.action == KeyEvent.ACTION_DOWN && binding.items.hasFocus()) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { page(-1); return true }
@@ -283,6 +307,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Play a channel in the mini player and put the cursor on its row. */
+    private fun tuneTo(channel: Channel) {
+        val index = visibleChannels.indexOfFirst { it.id == channel.id }
+        mini.play(channel)
+        showSchedule(channel)
+        if (index >= 0) {
+            lastItemPos = index
+            binding.items.scrollToPosition(index)
+            binding.items.post { binding.items.findViewHolderForAdapterPosition(index)?.itemView?.requestFocus() }
+        }
+    }
+
+    /** 0: back to the channel watched before this one. */
+    private fun recallChannel() {
+        val previous = visibleChannels.firstOrNull { it.id == prefs.previousChannelId }
+        if (previous != null) tuneTo(previous) else Toast.makeText(this, "No previous channel", Toast.LENGTH_SHORT).show()
     }
 
     private fun page(direction: Int) {

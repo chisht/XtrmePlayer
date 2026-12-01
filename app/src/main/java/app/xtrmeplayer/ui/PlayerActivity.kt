@@ -48,6 +48,13 @@ class PlayerActivity : AppCompatActivity() {
     private var retries = 0
     private var epgJob: Job? = null
     private val retryPlayback = Runnable { player?.let { it.prepare(); it.playWhenReady = true } }
+    private val numberEntry by lazy {
+        NumberEntry.onMainThread(
+            onShow = { binding.channelTitle.text = "Channel $it"; showOverlay() },
+            onCommit = { n -> tuneByNumber(n) },
+            onRecall = { recall() },
+        )
+    }
     private val hideOverlay = Runnable { binding.channelOverlay.visibility = View.GONE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,6 +134,7 @@ class PlayerActivity : AppCompatActivity() {
         val channel = channels[position]
         android.util.Log.i("PlayerActivity", "playing channel ${channel.id} (${channel.name}) at $position of ${channels.size}")
         retries = 0
+        AppPrefs(this).noteChannel(channel)
         play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
         binding.programmeTitle.text = ""
@@ -135,6 +143,42 @@ class PlayerActivity : AppCompatActivity() {
         binding.channelLogo.load(channel.logo) { placeholder(R.drawable.logo_tile); error(R.drawable.logo_tile) }
         showOverlay()
         showProgramme(channel)
+    }
+
+    /** Tune a channel that may not be in the list the player was opened from: the whole lineup then becomes the list. */
+    private fun tune(channel: Channel) {
+        val index = channels.indexOfFirst { it.id == channel.id }
+        if (index >= 0) { playChannel(index); return }
+        lifecycleScope.launch {
+            val all = withContext(Dispatchers.IO) { db.channels("*", false, AppPrefs(this@PlayerActivity).hideAdult) }
+            channels = if (all.any { it.id == channel.id }) all else listOf(channel) + all
+            playChannel(channels.indexOfFirst { it.id == channel.id }.coerceAtLeast(0))
+        }
+    }
+
+    private fun tuneByNumber(number: Int) {
+        lifecycleScope.launch {
+            val found = channels.firstOrNull { it.number == number }
+                ?: withContext(Dispatchers.IO) { db.channels("*", false, AppPrefs(this@PlayerActivity).hideAdult).firstOrNull { it.number == number } }
+            if (found != null) tune(found) else {
+                Toast.makeText(this@PlayerActivity, "No channel $number", Toast.LENGTH_SHORT).show()
+                channels.getOrNull(position)?.let { playChannelTitle(it) }
+            }
+        }
+    }
+
+    private fun playChannelTitle(channel: Channel) {
+        binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+    }
+
+    /** 0: back to the channel watched before this one. */
+    private fun recall() {
+        val id = AppPrefs(this).previousChannelId
+        if (id.isBlank()) { Toast.makeText(this, "No previous channel", Toast.LENGTH_SHORT).show(); return }
+        lifecycleScope.launch {
+            val channel = channels.firstOrNull { it.id == id } ?: withContext(Dispatchers.IO) { db.channel(id) }
+            if (channel != null) tune(channel)
+        }
     }
 
     private fun showProgramme(channel: Channel) {
@@ -205,6 +249,8 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         if (currentLive && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val digit = NumberEntry.digitOf(event.keyCode)
+            if (digit >= 0) { numberEntry.digit(digit); return true }
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { playChannel(position - 1); return true }
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> { playChannel(position + 1); return true }
