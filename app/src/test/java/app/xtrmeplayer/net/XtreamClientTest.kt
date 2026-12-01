@@ -111,4 +111,9 @@ class XtreamClientTest {
         server.enqueue(MockResponse().setBody(okio.Buffer().write(gz)))
         assertEquals(listOf("One", "Two"), client.vodStreams().map { it.name })
     }
+
+    @Test fun timeshiftUrlHasMinutesStartTimeAndStream() {
+        val url = client.timeshiftUrl("42", 1_700_000_000_000L, 60, java.util.TimeZone.getTimeZone("UTC"))
+        assertTrue(url, url.endsWith("/timeshift/user%20name/p%40ss%2Fword/60/2023-11-14:22-13/42.ts"))
+    }
 }
