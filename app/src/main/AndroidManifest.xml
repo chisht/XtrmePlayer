@@ -23,6 +23,7 @@
             tools:node="merge" />
         <activity android:name=".ui.SeriesActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
+        <activity android:name=".ui.ManageGroupsActivity" android:exported="false" />
         <activity android:name=".ui.GuideActivity" android:exported="false" />
         <activity android:name=".ui.SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity

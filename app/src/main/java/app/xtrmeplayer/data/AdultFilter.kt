@@ -56,6 +56,9 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("conn_test_key", "")!!
         set(value) { prefs.edit().putString("conn_test_key", value).apply() }
 
+    /** Group ids repeat between live, movies and series, so a hidden group is stored as "kind:id". */
+    fun groupKey(kind: String, id: String) = "$kind:$id"
+
     /** Channels and groups hidden from the context menu. Undone from Settings. */
     var hiddenChannels: Set<String>
         get() = prefs.getStringSet("hidden_channels", emptySet())!!.toSet()

@@ -55,7 +55,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
                     add(Category("*", getString(app.xtrmeplayer.R.string.all_channels), -2))
                     add(Category("fav", getString(app.xtrmeplayer.R.string.favourites), -1))
                     val hidden = prefs.hiddenGroups
-                    addAll(db.categories("live", hideAdult).filterNot { it.id in hidden })
+                    addAll(db.categories("live", hideAdult).filterNot { prefs.groupKey("live", it.id) in hidden })
                 }
             }
             val wanted = intent.getStringExtra(EXTRA_CATEGORY) ?: "*"
@@ -126,7 +126,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
             Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
             Option("Hide channel") {
                 prefs.hiddenChannels = prefs.hiddenChannels + channel.id
-                Toast.makeText(this, "Hidden. Settings > Hidden channels and groups brings it back.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Hidden. Settings > Manage groups brings it back.", Toast.LENGTH_LONG).show()
                 loadGroup()
             },
             Option("Change group (now ${group.name})") { openGroups() },
@@ -145,7 +145,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
             val channels = withContext(Dispatchers.IO) {
                 val hiddenChannels = prefs.hiddenChannels
                 val hiddenGroups = prefs.hiddenGroups
-                db.channels(group.id, group.id == "fav", hideAdult).filterNot { it.id in hiddenChannels || it.categoryId in hiddenGroups }
+                db.channels(group.id, group.id == "fav", hideAdult).filterNot { it.id in hiddenChannels || prefs.groupKey("live", it.categoryId) in hiddenGroups }
             }
             binding.summary.text = "${channels.size} channels"
             binding.grid.setChannels(channels)

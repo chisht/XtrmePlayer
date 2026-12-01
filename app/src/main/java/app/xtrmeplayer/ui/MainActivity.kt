@@ -133,6 +133,9 @@ class MainActivity : AppCompatActivity() {
         else "Nothing here yet. Press Refresh to download your channels."
     }
 
+    /** The catalogue kind the current tab shows. */
+    private fun kind() = if (mode == "movies") "vod" else mode
+
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
     // The guide opens in the live group being browsed, not the whole lineup.
@@ -164,7 +167,7 @@ class MainActivity : AppCompatActivity() {
                     add(Category("fav", getString(R.string.favourites), -1))
                 } else add(Category("*", "All", -1))
                 val hidden = prefs.hiddenGroups
-                addAll(loadedCategories.filterNot { it.id in hidden })
+                addAll(loadedCategories.filterNot { prefs.groupKey(kind(), it.id) in hidden })
             }
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
@@ -300,7 +303,7 @@ class MainActivity : AppCompatActivity() {
         val channels = prefs.hiddenChannels
         val groups = prefs.hiddenGroups
         if (channels.isEmpty() && groups.isEmpty()) return list
-        return list.filterNot { it.id in channels || it.categoryId in groups }
+        return list.filterNot { it.id in channels || prefs.groupKey("live", it.categoryId) in groups }
     }
 
     private fun channelOptions(channel: Channel) = showOptions(this, channel.name, listOf(
@@ -310,7 +313,7 @@ class MainActivity : AppCompatActivity() {
         Option("Show in guide") { startActivity(GuideActivity.intent(this, categoryId, channel.id)) },
         Option("Hide channel") {
             prefs.hiddenChannels = prefs.hiddenChannels + channel.id
-            Toast.makeText(this, "Hidden. Settings > Hidden channels and groups brings it back.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Hidden. Settings > Manage groups brings it back.", Toast.LENGTH_LONG).show()
             loadItems()
         },
     ))
@@ -319,11 +322,12 @@ class MainActivity : AppCompatActivity() {
         val options = mutableListOf(Option("Open") { selectCategory(group.id) })
         if (mode == "live") options += Option("Open in guide") { startActivity(GuideActivity.intent(this, group.id)) }
         if (group.id != "*" && group.id != "fav") options += Option("Hide group") {
-            prefs.hiddenGroups = prefs.hiddenGroups + group.id
-            Toast.makeText(this, "Hidden. Settings > Hidden channels and groups brings it back.", Toast.LENGTH_LONG).show()
+            prefs.hiddenGroups = prefs.hiddenGroups + prefs.groupKey(kind(), group.id)
+            Toast.makeText(this, "Hidden. Settings > Manage groups brings it back.", Toast.LENGTH_LONG).show()
             if (categoryId == group.id) categoryId = "*"
             loadData()
         }
+        options += Option("Manage groups (hide several at once)") { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
         showOptions(this, group.name, options)
     }
 
