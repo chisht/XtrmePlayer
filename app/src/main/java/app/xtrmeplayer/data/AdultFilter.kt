@@ -56,6 +56,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("conn_test_key", "")!!
         set(value) { prefs.edit().putString("conn_test_key", value).apply() }
 
+    /** Channels and groups hidden from the context menu. Undone from Settings. */
+    var hiddenChannels: Set<String>
+        get() = prefs.getStringSet("hidden_channels", emptySet())!!.toSet()
+        set(value) { prefs.edit().putStringSet("hidden_channels", value).apply() }
+    var hiddenGroups: Set<String>
+        get() = prefs.getStringSet("hidden_groups", emptySet())!!.toSet()
+        set(value) { prefs.edit().putStringSet("hidden_groups", value).apply() }
+
     /** Earlier searches, newest first, kept separately for each kind of search ("all" and "guide"). */
     fun searches(kind: String): List<String> = prefs.getString("search_$kind", "")!!.split('\n').filter { it.isNotBlank() }
 

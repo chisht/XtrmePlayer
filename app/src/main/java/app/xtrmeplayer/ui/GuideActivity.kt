@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.Programme
@@ -27,7 +28,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
     private lateinit var mini: MiniPlayer
     private val db by lazy { PlayerDb.get(this) }
     private val epg by lazy { EpgRepository.get(this) }
-    private val hideAdult by lazy { AppPrefs(this).hideAdult }
+    private val prefs by lazy { AppPrefs(this) }
+    private val hideAdult by lazy { prefs.hideAdult }
     private var groups = listOf<Category>()
     private var groupIndex = 0
     private lateinit var groupAdapter: CategoryAdapter
@@ -52,10 +54,12 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
                 buildList {
                     add(Category("*", getString(app.xtrmeplayer.R.string.all_channels), -2))
                     add(Category("fav", getString(app.xtrmeplayer.R.string.favourites), -1))
-                    addAll(db.categories("live", hideAdult))
+                    val hidden = prefs.hiddenGroups
+                    addAll(db.categories("live", hideAdult).filterNot { it.id in hidden })
                 }
             }
             val wanted = intent.getStringExtra(EXTRA_CATEGORY) ?: "*"
+            binding.grid.pendingSelect = intent.getStringExtra(EXTRA_CHANNEL)
             groupIndex = groups.indexOfFirst { it.id == wanted }.coerceAtLeast(0)
             loadGroup()
         }
@@ -73,7 +77,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     private fun currentGroup(): Category = groups.getOrElse(groupIndex) { Category("*", "", 0) }
 
-    /** The group list slides in from the left: from the button, or by pressing left at the start of a row. */
+    /** The group list slides in from the left: from the Group button, or "Change group" in the context menu. */
     private fun openGroups() {
         if (groups.isEmpty()) return
         groupAdapter.selected = currentGroup().id
@@ -108,13 +112,41 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         return super.dispatchKeyEvent(event)
     }
 
-    override fun onLeftEdge() = openGroups()
+    override fun onOptions(channel: Channel, programme: Programme?) {
+        val group = currentGroup()
+        val channelItems = listOf(
+            Option(if (mini.active && mini.channel?.id == channel.id) "Watch full screen" else "Watch") { onActivate(channel, null) },
+            Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") {
+                lifecycleScope.launch {
+                    val added = withContext(Dispatchers.IO) { db.toggleFavourite(channel.id) }
+                    Toast.makeText(this@GuideActivity, if (added) "Added to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show()
+                    keepRow(channel.id)
+                }
+            },
+            Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
+            Option("Hide channel") {
+                prefs.hiddenChannels = prefs.hiddenChannels + channel.id
+                Toast.makeText(this, "Hidden. Settings > Hidden channels and groups brings it back.", Toast.LENGTH_LONG).show()
+                loadGroup()
+            },
+            Option("Change group (now ${group.name})") { openGroups() },
+        )
+        if (programme == null) showOptions(this, channel.name, channelItems)
+        else programmeOptions(this, programme.title, channelItems)
+    }
+
+    /** Reload the group but keep the cursor on this channel. */
+    private fun keepRow(channelId: String) { binding.grid.pendingSelect = channelId; loadGroup() }
 
     private fun loadGroup() {
         val group = currentGroup()
         binding.groupButton.text = "${group.name}  ▸"
         lifecycleScope.launch {
-            val channels = withContext(Dispatchers.IO) { db.channels(group.id, group.id == "fav", hideAdult) }
+            val channels = withContext(Dispatchers.IO) {
+                val hiddenChannels = prefs.hiddenChannels
+                val hiddenGroups = prefs.hiddenGroups
+                db.channels(group.id, group.id == "fav", hideAdult).filterNot { it.id in hiddenChannels || it.categoryId in hiddenGroups }
+            }
             binding.summary.text = "${channels.size} channels"
             binding.grid.setChannels(channels)
             if (channels.isEmpty()) {
@@ -155,7 +187,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     companion object {
         private const val EXTRA_CATEGORY = "category"
-        fun intent(context: Context, categoryId: String) =
-            Intent(context, GuideActivity::class.java).putExtra(EXTRA_CATEGORY, categoryId)
+        private const val EXTRA_CHANNEL = "channel"
+        fun intent(context: Context, categoryId: String, channelId: String? = null) =
+            Intent(context, GuideActivity::class.java).putExtra(EXTRA_CATEGORY, categoryId).putExtra(EXTRA_CHANNEL, channelId)
     }
 }

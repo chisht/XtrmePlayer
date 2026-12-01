@@ -60,6 +60,17 @@ class SettingsActivity : AppCompatActivity() {
                     db.meta("sync_warnings").let { if (it.isNotBlank()) "  ·  Could not load $it" else "" }
             }
         }
+        showHidden(prefs)
+        binding.unhide.setOnClickListener {
+            val count = prefs.hiddenChannels.size + prefs.hiddenGroups.size
+            if (count == 0) { Toast.makeText(this, "Nothing is hidden. Hold OK on a channel or group to hide it.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Show everything again?")
+                .setMessage("${prefs.hiddenChannels.size} channels and ${prefs.hiddenGroups.size} groups are hidden.")
+                .setPositiveButton("Show all") { _, _ -> prefs.hiddenChannels = emptySet(); prefs.hiddenGroups = emptySet(); showHidden(prefs) }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
     }
@@ -94,6 +105,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.adaptSwitch.setOnCheckedChangeListener(null)
         binding.adaptSwitch.isChecked = passed && prefs.adaptToLimit
         binding.adaptSwitch.setOnCheckedChangeListener { _, checked -> prefs.adaptToLimit = checked }
+    }
+
+    private fun showHidden(prefs: AppPrefs) {
+        val count = prefs.hiddenChannels.size + prefs.hiddenGroups.size
+        binding.unhide.text = if (count == 0) "Hidden channels and groups" else "Hidden channels and groups ($count)"
     }
 
     private fun showReport() {

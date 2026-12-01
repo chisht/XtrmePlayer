@@ -16,6 +16,7 @@
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="24dp">
             <Button android:id="@+id/save" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Save &amp; refresh" android:layout_marginEnd="10dp" />
             <Button android:id="@+id/signOut" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Sign out" android:layout_marginEnd="10dp" />
+            <Button android:id="@+id/unhide" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hidden channels and groups" android:layout_marginEnd="10dp" />
             <Button android:id="@+id/clearReport" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clear report" android:layout_marginEnd="10dp" />
             <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Back" />
         </LinearLayout>

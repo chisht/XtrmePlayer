@@ -18,6 +18,7 @@ import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.databinding.ActivityMainBinding
@@ -55,14 +56,14 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        categoryAdapter = CategoryAdapter { selectCategory(it.id) }
+        categoryAdapter = CategoryAdapter({ selectCategory(it.id) }, ::groupOptions)
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
         guardFocus()
-        scheduleAdapter = ProgrammeAdapter { shownChannel?.let(::onChannelClick) }
+        scheduleAdapter = ProgrammeAdapter({ shownChannel?.let(::onChannelClick) }, { programmeOptions(this, it.title) })
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
         binding.liveSchedule.adapter = scheduleAdapter
-        channelAdapter = ChannelAdapter(epg, lifecycleScope, ::onChannelClick, ::toggleFavourite, ::onChannelFocused)
-        mediaAdapter = MediaAdapter(::openMedia)
+        channelAdapter = ChannelAdapter(epg, lifecycleScope, ::onChannelClick, ::channelOptions, ::onChannelFocused)
+        mediaAdapter = MediaAdapter(::openMedia, ::mediaOptions) { lastItemPos = it }
         binding.categories.layoutManager = LinearLayoutManager(this)
         binding.categories.adapter = categoryAdapter
         binding.items.layoutManager = LinearLayoutManager(this)
@@ -162,7 +163,8 @@ class MainActivity : AppCompatActivity() {
                     add(Category("*", getString(R.string.all_channels), -2))
                     add(Category("fav", getString(R.string.favourites), -1))
                 } else add(Category("*", "All", -1))
-                addAll(loadedCategories)
+                val hidden = prefs.hiddenGroups
+                addAll(loadedCategories.filterNot { it.id in hidden })
             }
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
@@ -190,7 +192,7 @@ class MainActivity : AppCompatActivity() {
         val started = SystemClock.elapsedRealtime()
         itemsJob = lifecycleScope.launch {
             if (mode == "live") {
-                val channels = withContext(Dispatchers.IO) { db.channels(categoryId, categoryId == "fav", prefs.hideAdult) }
+                val channels = withContext(Dispatchers.IO) { visible(db.channels(categoryId, categoryId == "fav", prefs.hideAdult)) }
                 visibleChannels = channels
                 setLivePanel(true)
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
@@ -269,38 +271,66 @@ class MainActivity : AppCompatActivity() {
         if (!live) { previewJob?.cancel(); mini.forget() }
     }
 
+    /** CH and Page +/- move the list a screen at a time, as in the guide. Changing channel is for the full-screen player. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (mode == "live" && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        if (event.action == KeyEvent.ACTION_DOWN && binding.items.hasFocus()) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_CHANNEL_UP -> { hop(-1); return true }
-                KeyEvent.KEYCODE_CHANNEL_DOWN -> { hop(1); return true }
-                KeyEvent.KEYCODE_PAGE_UP -> { hopGroup(-1); return true }
-                KeyEvent.KEYCODE_PAGE_DOWN -> { hopGroup(1); return true }
+                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { page(-1); return true }
+                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { page(1); return true }
             }
         }
         return super.dispatchKeyEvent(event)
     }
 
-    /** Channel up/down: tune the next or previous channel in the list. */
-    private fun hop(step: Int) {
-        val list = visibleChannels
-        if (list.isEmpty()) return
-        val current = list.indexOfFirst { it.id == mini.channel?.id }
-        val next = if (current < 0) 0 else (current + step + list.size) % list.size
-        mini.play(list[next])
-        showSchedule(list[next])
-        binding.items.scrollToPosition(next)
+    private fun page(direction: Int) {
+        val count = binding.items.adapter?.itemCount ?: return
+        if (count == 0) return
+        val lm = binding.items.layoutManager as? LinearLayoutManager ?: return
+        val shown = (lm.findLastVisibleItemPosition() - lm.findFirstVisibleItemPosition() + 1).coerceAtLeast(1)
+        val target = (lastItemPos.coerceAtLeast(0) + direction * shown).coerceIn(0, count - 1)
+        lastItemPos = target
+        binding.items.scrollToPosition(target)
+        binding.items.post { binding.items.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
     }
 
-    /** Page up/down: move to the previous or next group. */
-    private fun hopGroup(step: Int) {
-        if (categories.isEmpty()) return
-        val current = categories.indexOfFirst { it.id == categoryId }.coerceAtLeast(0)
-        val target = categories[(current + step + categories.size) % categories.size]
-        categoryAdapter.selected = target.id
-        categoryAdapter.notifyDataSetChanged()
-        selectCategory(target.id)
+    // ------------------------------------------------------------------ context menus (hold OK or Menu)
+
+    /** Drops hidden channels, and channels whose group is hidden, from what is shown. */
+    private fun visible(list: List<Channel>): List<Channel> {
+        val channels = prefs.hiddenChannels
+        val groups = prefs.hiddenGroups
+        if (channels.isEmpty() && groups.isEmpty()) return list
+        return list.filterNot { it.id in channels || it.categoryId in groups }
     }
+
+    private fun channelOptions(channel: Channel) = showOptions(this, channel.name, listOf(
+        Option(if (mini.active && mini.channel?.id == channel.id) "Watch full screen" else "Watch") { onChannelClick(channel) },
+        Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") { toggleFavourite(channel) },
+        Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
+        Option("Show in guide") { startActivity(GuideActivity.intent(this, categoryId, channel.id)) },
+        Option("Hide channel") {
+            prefs.hiddenChannels = prefs.hiddenChannels + channel.id
+            Toast.makeText(this, "Hidden. Settings > Hidden channels and groups brings it back.", Toast.LENGTH_LONG).show()
+            loadItems()
+        },
+    ))
+
+    private fun groupOptions(group: Category) {
+        val options = mutableListOf(Option("Open") { selectCategory(group.id) })
+        if (mode == "live") options += Option("Open in guide") { startActivity(GuideActivity.intent(this, group.id)) }
+        if (group.id != "*" && group.id != "fav") options += Option("Hide group") {
+            prefs.hiddenGroups = prefs.hiddenGroups + group.id
+            Toast.makeText(this, "Hidden. Settings > Hidden channels and groups brings it back.", Toast.LENGTH_LONG).show()
+            if (categoryId == group.id) categoryId = "*"
+            loadData()
+        }
+        showOptions(this, group.name, options)
+    }
+
+    private fun mediaOptions(item: MediaItem) = showOptions(this, item.name, listOf(
+        Option(if (mode == "series") "Open" else "Play") { openMedia(item) },
+        Option("Other versions") { startActivity(SearchActivity.intent(this, ChannelName.base(item.name))) },
+    ))
 
     private fun toggleFavourite(channel: Channel) {
         lifecycleScope.launch {

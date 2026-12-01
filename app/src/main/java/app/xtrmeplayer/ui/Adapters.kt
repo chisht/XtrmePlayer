@@ -23,7 +23,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class CategoryAdapter(private val onClick: (Category) -> Unit) : ListAdapter<Category, CategoryAdapter.Holder>(diff<Category>(
+class CategoryAdapter(private val onClick: (Category) -> Unit, private val onOptions: ((Category) -> Unit)? = null) : ListAdapter<Category, CategoryAdapter.Holder>(diff<Category>(
     { old, new -> old.id == new.id }, { old, new -> old == new },
 )) {
     var selected = "*"
@@ -42,6 +42,7 @@ class CategoryAdapter(private val onClick: (Category) -> Unit) : ListAdapter<Cat
             holder.bindingAdapterPosition.takeIf { it >= 0 }?.let(::notifyItemChanged)
             onClick(item)
         }
+        onOptions?.let { open -> holder.itemView.onOptions { open(item) } }
     }
     class Holder(val binding: RowCategoryBinding) : RecyclerView.ViewHolder(binding.root)
 }
@@ -50,7 +51,7 @@ class ChannelAdapter(
     private val epg: EpgRepository,
     private val scope: LifecycleCoroutineScope,
     private val onClick: (Channel) -> Unit,
-    private val onLongClick: (Channel) -> Unit = {},
+    private val onOptions: (Channel) -> Unit = {},
     private val onFocused: ((Channel) -> Unit)? = null,
 ) : ListAdapter<Channel, ChannelAdapter.Holder>(diff<Channel>({ a, b -> a.id == b.id }, { a, b -> a == b })) {
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -70,7 +71,7 @@ class ChannelAdapter(
             if (index >= 0) notifyItemChanged(index, PAYLOAD_EPG)
         }
         holder.itemView.setOnClickListener { onClick(item) }
-        holder.itemView.setOnLongClickListener { onLongClick(item); true }
+        holder.itemView.onOptions { onOptions(item) }
         holder.itemView.scaleOnFocus { _, focused -> if (focused) onFocused?.invoke(item) }
     }
 
@@ -99,13 +100,19 @@ class ChannelAdapter(
     private companion object { const val PAYLOAD_EPG = "epg" }
 }
 
-class MediaAdapter(private val onClick: (MediaItem) -> Unit) : ListAdapter<MediaItem, MediaAdapter.Holder>(diff<MediaItem>(
+class MediaAdapter(
+    private val onClick: (MediaItem) -> Unit,
+    private val onOptions: (MediaItem) -> Unit = {},
+    private val onFocused: ((Int) -> Unit)? = null,
+) : ListAdapter<MediaItem, MediaAdapter.Holder>(diff<MediaItem>(
     { a, b -> a.id == b.id }, { a, b -> a == b },
 )) {
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        Holder(RowMediaBinding.inflate(LayoutInflater.from(parent.context), parent, false)).also { it.itemView.scaleOnFocus(1.06f) }
+        Holder(RowMediaBinding.inflate(LayoutInflater.from(parent.context), parent, false))
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
+        holder.itemView.scaleOnFocus(1.06f) { _, focused -> if (focused) holder.bindingAdapterPosition.takeIf { it >= 0 }?.let { onFocused?.invoke(it) } }
+        holder.itemView.onOptions { onOptions(item) }
         holder.binding.title.text = item.name
         holder.binding.image.load(item.image) { placeholder(R.drawable.poster_placeholder); error(R.drawable.poster_placeholder); crossfade(true) }
         holder.itemView.setOnClickListener { onClick(item) }
@@ -114,7 +121,7 @@ class MediaAdapter(private val onClick: (MediaItem) -> Unit) : ListAdapter<Media
 }
 
 /** One programme in the guide's schedule pane. */
-class ProgrammeAdapter(private val onClick: (Programme) -> Unit) : ListAdapter<Programme, ProgrammeAdapter.Holder>(diff<Programme>(
+class ProgrammeAdapter(private val onClick: (Programme) -> Unit, private val onOptions: ((Programme) -> Unit)? = null) : ListAdapter<Programme, ProgrammeAdapter.Holder>(diff<Programme>(
     { a, b -> a.start == b.start && a.channelId == b.channelId }, { a, b -> a == b },
 )) {
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
@@ -133,6 +140,7 @@ class ProgrammeAdapter(private val onClick: (Programme) -> Unit) : ListAdapter<P
         b.progress.progress = progressPercent(p, now)
         holder.itemView.isSelected = live
         holder.itemView.setOnClickListener { onClick(p) }
+        onOptions?.let { open -> holder.itemView.onOptions { open(p) } }
     }
     class Holder(val binding: RowProgrammeBinding) : RecyclerView.ViewHolder(binding.root)
 }
