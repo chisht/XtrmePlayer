@@ -89,6 +89,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watch_next", false)
         set(value) { prefs.edit().putBoolean("watch_next", value).apply() }
 
+    /** Subtitle and audio language picked last (a language code), applied to the next stream. Empty: the stream's own default. */
+    var subtitleLanguage: String
+        get() = prefs.getString("subtitle_lang", "")!!
+        set(value) { prefs.edit().putString("subtitle_lang", value).apply() }
+    var audioLanguage: String
+        get() = prefs.getString("audio_lang", "")!!
+        set(value) { prefs.edit().putString("audio_lang", value).apply() }
+
     /** With two or more providers: ask which one to use each time the app starts. */
     var askProviderAtStart: Boolean
         get() = prefs.getBoolean("ask_provider", false)

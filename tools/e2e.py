@@ -286,6 +286,12 @@ def run():
     check("the Live TV tab shows the group list", "Sports" in groups and "News" in groups, "; ".join(groups)[:300])
     check("adult group is not listed", not any("ADULTS" in t for t in groups))
     # "Adult Swim" is a group of cartoons: its channel is listed and the group itself is not mistaken for adult.
+    # Back from the group list leaves Live TV for the main menu (it used to go back to the channel list first).
+    key(4)
+    root, _ = wait_for("main menu from the group list", lambda r: find(r, "hubLive") is not None, 10)
+    check("Back from the group list goes to the main menu", root is not None, "; ".join(texts())[:200])
+    open_section("hubLive")
+    show_groups()
     check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in groups, "channels: %s; groups: %s" % ("Cartoons" in seen, "; ".join(groups)[:200]))
 
     # ---------------------------------------------------------------- fast keys in the channel list
@@ -394,6 +400,12 @@ def run():
     check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
     resumed = shell("dumpsys", "activity", "activities", check=False)
     check("player activity is on screen", "PlayerActivity" in resumed)
+    # The subtitles button opens the subtitles and audio menu (the test stream has no subtitle track, so it says Off).
+    key(175)  # KEYCODE_CAPTIONS
+    root, _ = wait_for("subtitles menu", lambda r: find(r, None, contains="Subtitles: Off") is not None, 10)
+    check("the subtitles button opens the subtitles and audio menu", root is not None, "; ".join(texts())[:200])
+    key(4)  # closes the menu, not the player
+    time.sleep(1)
     key(4)  # back
     time.sleep(1)
 

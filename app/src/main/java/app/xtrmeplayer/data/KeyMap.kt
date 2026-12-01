@@ -36,6 +36,7 @@ enum class KeyAction(val context: KeyContext, val label: String) {
     INFO(KeyContext.PLAYER, "Show channel and stream info"),
     PLAYER_FAVOURITE(KeyContext.PLAYER, "Add or remove favourite"),
     PLAYER_OPTIONS(KeyContext.PLAYER, "Options menu"),
+    SUBTITLES(KeyContext.PLAYER, "Subtitles and audio language"),
 }
 
 /**
@@ -96,6 +97,7 @@ class KeyMap(private val keys: Map<KeyAction, Set<Int>>) {
             KeyAction.INFO to setOf(KeyEvent.KEYCODE_INFO, KeyEvent.KEYCODE_PROG_YELLOW),
             KeyAction.PLAYER_FAVOURITE to setOf(KeyEvent.KEYCODE_PROG_RED),
             KeyAction.PLAYER_OPTIONS to setOf(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_PROG_BLUE),
+            KeyAction.SUBTITLES to setOf(KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK),
         ))
 
         /** Reads a saved map. Anything missing or unreadable falls back to the built-in keys for that action. */

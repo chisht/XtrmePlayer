@@ -188,6 +188,7 @@ class PlayerActivity : AppCompatActivity() {
             if (visibility == View.VISIBLE) refreshStreamInfo()
         })
         exo.addListener(playerListener)
+        TrackMenu.applyPreferences(this, exo)
     }
 
     private fun playChannel(index: Int, adopted: Boolean = false) {
@@ -247,6 +248,7 @@ class PlayerActivity : AppCompatActivity() {
             Option("Add or remove favourite") { toggleFavourite() },
             Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
             Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
+            Option("Subtitles and audio language") { player?.let { TrackMenu.show(this, it) } },
         ))
     }
 
@@ -390,6 +392,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The subtitles button (or whatever is set in Remote keys) works for live TV, movies and episodes alike; Menu does too
+        // while watching a movie or episode, which has no options menu of its own.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val action = KeyMapStore.get(this).resolve(KeyContext.PLAYER, event.keyCode)
+            if (action == KeyAction.SUBTITLES || (action == KeyAction.PLAYER_OPTIONS && !currentLive)) {
+                player?.let { TrackMenu.show(this, it); return true }
+            }
+        }
         if (event.action == KeyEvent.ACTION_DOWN) {
             android.util.Log.i("PlayerActivity", "key ${KeyEvent.keyCodeToString(event.keyCode)} repeat=${event.repeatCount} live=$currentLive position=$position of ${channels.size}")
         }
