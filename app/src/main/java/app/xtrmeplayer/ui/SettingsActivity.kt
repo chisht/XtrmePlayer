@@ -63,11 +63,13 @@ class SettingsActivity : AppCompatActivity() {
                 val db = PlayerDb.get(this@SettingsActivity)
                 val last = db.lastSync()
                 if (last == 0L) "Not updated yet"
-                else "Updated ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(last))}  ·  Guide: ${db.meta("epg_status").ifBlank { "not downloaded yet" }}" +
+                else "Channels updated ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(last))}  ·  Guide: ${db.meta("epg_status").ifBlank { "not downloaded yet" }}" +
                     db.meta("sync_warnings").let { if (it.isNotBlank()) "  ·  Could not load $it" else "" }
             }
         }
         showHidden(prefs)
+        binding.accountCheck.setOnClickListener { checkAccount() }
+        if (credentials.configured) checkAccount()
         binding.unhide.setOnClickListener { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
         binding.advancedToggle.setOnClickListener {
             val open = binding.advancedBox.visibility != View.VISIBLE
@@ -108,6 +110,24 @@ class SettingsActivity : AppCompatActivity() {
         binding.adaptSwitch.setOnCheckedChangeListener(null)
         binding.adaptSwitch.isChecked = passed && prefs.adaptToLimit
         binding.adaptSwitch.setOnCheckedChangeListener { _, checked -> prefs.adaptToLimit = checked }
+    }
+
+    /** Asks the provider for the subscription's status, end date and connections. */
+    private fun checkAccount() {
+        val saved = store.load()
+        if (!saved.configured) { binding.accountInfo.text = "Sign in first."; return }
+        binding.accountCheck.isEnabled = false
+        binding.accountInfo.text = "Checking…"
+        lifecycleScope.launch {
+            val text = try {
+                val account = withContext(Dispatchers.IO) { app.xtrmeplayer.net.XtreamClient(saved).account() }
+                app.xtrmeplayer.data.AccountInfo.from(account)?.describe(System.currentTimeMillis()) {
+                    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(it))
+                } ?: "The provider did not report subscription details."
+            } catch (e: Exception) { "Could not check: ${e.message}" }
+            binding.accountInfo.text = text
+            binding.accountCheck.isEnabled = true
+        }
     }
 
     private fun showHidden(prefs: AppPrefs) {
