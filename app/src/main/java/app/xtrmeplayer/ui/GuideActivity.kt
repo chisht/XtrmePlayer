@@ -120,6 +120,14 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         if (binding.groupPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             closeGroups(); return true
         }
+        // Page up and down in the group panel.
+        if (binding.groupPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN) {
+            val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
+            if (action == KeyAction.PAGE_UP || action == KeyAction.PAGE_DOWN) {
+                pageList(binding.groupList, if (action == KeyAction.PAGE_UP) -1 else 1)
+                return true
+            }
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && binding.groupPanel.visibility != View.VISIBLE) {
             val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
             if (action != null && runKeyAction(action)) return true

@@ -540,16 +540,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun page(list: androidx.recyclerview.widget.RecyclerView, direction: Int) {
-        val count = list.adapter?.itemCount ?: return
-        if (count == 0) return
-        val manager = list.layoutManager as? LinearLayoutManager ?: return
-        val shown = (manager.findLastVisibleItemPosition() - manager.findFirstVisibleItemPosition() + 1).coerceAtLeast(1)
-        val current = list.focusedChild?.let { list.getChildAdapterPosition(it) }?.takeIf { it >= 0 }
-            ?: manager.findFirstVisibleItemPosition().coerceAtLeast(0)
-        val target = (current + direction * shown).coerceIn(0, count - 1)
+        val target = pageList(list, direction) ?: return
         if (list === binding.items) lastItemPos = target
-        list.scrollToPosition(target)
-        list.post { list.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
     }
 
     // ------------------------------------------------------------------ context menus (hold OK or Menu)
