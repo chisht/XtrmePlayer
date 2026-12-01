@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.SearchIndex
 import app.xtrmeplayer.databinding.ActivitySearchBinding
@@ -113,6 +114,8 @@ class SearchActivity : AppCompatActivity() {
         binding.searchStatus.text = if (terms.isEmpty()) "Type at least two letters" else ""
     }
 
+    private fun airedText(start: Long): String = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault()).format(Date(start))
+
     private fun guideRange(): String {
         val count = db.programmeCount()
         return if (count == 0L) "  ·  the TV guide has not been downloaded yet" else ""
@@ -153,10 +156,18 @@ class SearchActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val onNow = mutableListOf<Row.Item>()
         val upcoming = mutableListOf<Row.Item>()
-        for (p in db.programmesMatching(q, now)) {
+        val replays = mutableListOf<Row.Item>()
+        // Reach back far enough to find what already aired; only archive channels can replay it.
+        for (p in db.programmesMatching(q, now - 7 * 24 * 3_600_000L, limit = 800)) {
             for (channel in idx.channelsFor(p.channelId).take(2)) {
                 val label = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
-                if (p.start <= now) {
+                if (p.stop <= now) {
+                    if (Catchup.canReplay(channel, p, now)) {
+                        replays += Row.Item(p.title, "$label  ·  aired ${airedText(p.start)}  ·  select to replay") {
+                            remember(); playCatchup(channel, p) {}
+                        }
+                    }
+                } else if (p.start <= now) {
                     onNow += Row.Item(p.title, "$label  ·  until ${time(p.stop)}") {
                         remember(); startActivity(PlayerActivity.channelIntent(this, channel.id, "*", false))
                     }
@@ -170,6 +181,8 @@ class SearchActivity : AppCompatActivity() {
         val rows = mutableListOf<Row>()
         if (onNow.isNotEmpty()) { rows += Row.Header("On now (${onNow.size})"); rows += onNow }
         if (upcoming.isNotEmpty()) { rows += Row.Header("Coming up (${upcoming.size})"); rows += upcoming }
+        // Newest first: the one that aired last is the one most people want.
+        if (replays.isNotEmpty()) { rows += Row.Header("Catch-up (${replays.size})"); rows += replays.asReversed() }
         return rows
     }
 
