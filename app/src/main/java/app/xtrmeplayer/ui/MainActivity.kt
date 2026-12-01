@@ -96,13 +96,15 @@ class MainActivity : AppCompatActivity() {
         // Back from a list goes to the tab row first; Back again leaves the app. (The group-list callback is added after this one, so it wins.)
         onBackPressedDispatcher.addCallback(this, backToMenu)
         onBackPressedDispatcher.addCallback(this, closeGroupsOnBack)
-        // The picture beside the list is 16:9 and as big as the room allows.
+        // The picture beside the list is 16:9 but kept to a little over a third of the panel's height, so the schedule below has room.
         binding.livePanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val width = binding.miniFrame.width
-            if (width > 0 && binding.livePanel.height > 0) {
-                val height = minOf(width * 9 / 16, (binding.livePanel.height * 0.6).toInt())
+            val room = binding.livePanel.width - binding.livePanel.paddingLeft - binding.livePanel.paddingRight
+            val panelHeight = binding.livePanel.height
+            if (room > 0 && panelHeight > 0) {
+                val height = minOf(room * 9 / 16, (panelHeight * 0.38).toInt())
+                val width = height * 16 / 9
                 val params = binding.miniFrame.layoutParams
-                if (params.height != height) { params.height = height; binding.miniFrame.layoutParams = params }
+                if (params.height != height || params.width != width) { params.height = height; params.width = width; binding.miniFrame.layoutParams = params }
             }
         }
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
@@ -178,6 +180,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (mode == "live") mini.adoptReturned() // the stream the full-screen player gave back
         markTab()
         loadData()
     }
@@ -256,6 +259,8 @@ class MainActivity : AppCompatActivity() {
                 val hidden = prefs.hiddenGroups
                 addAll(loadedCategories.filterNot { prefs.groupKey(kind(), it.id) in hidden })
             }
+            // A fresh start opens in the group the last channel was played from, not in All channels.
+            if (startupPending && mode == "live" && prefs.lastGroupId.isNotBlank() && categories.any { it.id == prefs.lastGroupId }) categoryId = prefs.lastGroupId
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
@@ -294,9 +299,12 @@ class MainActivity : AppCompatActivity() {
                 updateEmptyState(channels.isEmpty())
                 noteIfSlow(started)
                 // First list of a fresh start: tune the last non-adult channel watched.
-                if (startupPending && channels.isNotEmpty() && categoryId == "*") {
+                if (startupPending && channels.isNotEmpty()) {
                     startupPending = false
-                    channels.firstOrNull { it.id == prefs.lastChannelId }?.takeIf { !it.adult }?.let(::tuneTo)
+                    // On its row when it is in this group; otherwise it still plays, just without a row to land on.
+                    val last = channels.firstOrNull { it.id == prefs.lastChannelId }
+                        ?: withContext(Dispatchers.IO) { db.channel(prefs.lastChannelId) }
+                    last?.takeIf { !it.adult }?.let(::tuneTo)
                 }
             } else {
                 setLivePanel(false)
@@ -322,7 +330,7 @@ class MainActivity : AppCompatActivity() {
             mini.handOff() // the stream keeps playing; the full-screen player takes it over
             startGrowing(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"), binding.miniFrame)
         } else {
-            mini.play(channel)
+            playMini(channel)
             showSchedule(channel)
         }
     }
@@ -351,7 +359,7 @@ class MainActivity : AppCompatActivity() {
         showSchedule(channel)
         previewJob?.cancel()
         if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
-            previewJob = lifecycleScope.launch { delay(prefs.previewDelaySeconds * 1000L); mini.play(channel) }
+            previewJob = lifecycleScope.launch { delay(prefs.previewDelaySeconds * 1000L); playMini(channel) }
         }
     }
 
@@ -432,10 +440,16 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Starts a channel in the mini player and remembers the group it was chosen from, for the next start. */
+    private fun playMini(channel: Channel) {
+        prefs.lastGroupId = categoryId
+        mini.play(channel)
+    }
+
     /** Play a channel in the mini player and put the cursor on its row. */
     private fun tuneTo(channel: Channel) {
         val index = visibleChannels.indexOfFirst { it.id == channel.id }
-        mini.play(channel)
+        playMini(channel)
         showSchedule(channel)
         if (index >= 0) {
             lastItemPos = index
@@ -515,7 +529,7 @@ class MainActivity : AppCompatActivity() {
         if (live) {
             groups.width = 0; groups.weight = 1f
             items.weight = 1f
-            panel.weight = 1.35f
+            panel.weight = 1.2f
             binding.categories.visibility = if (groupsShown) View.VISIBLE else View.GONE
             binding.itemsFrame.visibility = if (groupsShown) View.GONE else View.VISIBLE
         } else {

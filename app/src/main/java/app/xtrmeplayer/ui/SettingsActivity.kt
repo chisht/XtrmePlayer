@@ -45,6 +45,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
         binding.smoothSwitch.isChecked = prefs.smoothTransition
         binding.smoothSwitch.setOnCheckedChangeListener { _, checked -> prefs.smoothTransition = checked }
+        binding.bufferButton.scaleOnFocus(1.05f)
+        binding.bufferButton.setOnClickListener { prefs.vodBuffer = prefs.vodBuffer.next(); showBuffer(prefs) }
+        showBuffer(prefs)
         binding.keysButton.scaleOnFocus(1.05f)
         binding.keysButton.setOnClickListener { startActivity(Intent(this, KeysActivity::class.java)) }
         binding.previewDelay.scaleOnFocus(1.05f)
@@ -229,6 +232,10 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountInfo.text = text
             binding.accountCheck.isEnabled = true
         }
+    }
+
+    private fun showBuffer(prefs: AppPrefs) {
+        binding.bufferButton.text = "Movie and series buffering: ${prefs.vodBuffer.label}  (press to change)"
     }
 
     private fun showPreviewDelay(prefs: AppPrefs) {

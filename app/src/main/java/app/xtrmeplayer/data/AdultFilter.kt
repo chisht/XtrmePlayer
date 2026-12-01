@@ -76,6 +76,11 @@ class AppPrefs(context: Context) {
         lastChannelId = channel.id
     }
 
+    /** The group the last channel was played from, so the app opens in that group and not in All channels. */
+    var lastGroupId: String
+        get() = prefs.getString("last_group", "")!!
+        set(value) { prefs.edit().putString("last_group", value).apply() }
+
     /** Open Live TV on the last channel watched. */
     var resumeLast: Boolean
         get() = prefs.getBoolean("resume_last", true)
@@ -90,6 +95,11 @@ class AppPrefs(context: Context) {
     var guideHttp1: Boolean
         get() = prefs.getBoolean("guide_http1", true) // HTTP/1.1 first, like the Kodi add-on: some providers reset HTTP/2 streams
         set(value) { prefs.edit().putBoolean("guide_http1", value).apply() }
+
+    /** How much of a movie or episode is loaded ahead (live TV is not affected). */
+    var vodBuffer: BufferMode
+        get() = BufferMode.from(prefs.getString("vod_buffer", null))
+        set(value) { prefs.edit().putString("vod_buffer", value.name).apply() }
 
     /** Animate the picture growing from the small window to full screen and back (a texture surface and a shared-element transition). */
     var smoothTransition: Boolean
