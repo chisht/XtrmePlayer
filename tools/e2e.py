@@ -521,6 +521,34 @@ def run():
         root, _ = wait_for("adult channel listed", lambda r: "Hot XXX" in texts(r), 20)
         check("and its channels", root is not None, "; ".join(texts())[:300])
     screenshot("home-adult-shown")
+    # ---------------------------------------------------------------- a second provider
+    open_section("hubSettings")
+    wait_for("settings again", lambda r: find(r, "server"), 15)
+    tap(reveal("providers"))
+    root, _ = wait_for("providers screen", lambda r: find(r, "resultTitle", contains="Add a provider"), 15)
+    check("the providers screen lists the current provider and Add", root is not None and find(root, "resultTitle", contains="Provider 1") is not None,
+          "; ".join(texts())[:200])
+    tap(find(root, "resultTitle", contains="Add a provider"))
+    root, _ = wait_for("add-provider form", lambda r: find(r, "providerName"), 15)
+    tap(find(root, "providerName"))
+    shell("input", "text", "Second")
+    hide_keyboard()
+    for field, value in (("server", "http://10.0.2.2:8080"), ("username", "u"), ("password", "p@ss")):
+        tap(reveal(field))
+        shell("input", "text", value.replace(" ", "%s"))
+        hide_keyboard()
+    tap(reveal("connect", text="Save & connect"))
+    root, _ = wait_for("main menu with the provider tile", lambda r: find(r, "hubProvider") is not None, 90)
+    check("a second provider adds a Provider tile to the main menu and switches to it",
+          root is not None and "Second" in find(root, "hubProvider").get("text", ""), "; ".join(texts())[:200])
+    screenshot("two-providers")
+    tap(find(root, "hubProvider"))
+    root, _ = wait_for("provider picker", lambda r: find(r, None, contains="Provider 1") is not None, 10)
+    check("the provider tile opens a list of providers", root is not None, "; ".join(texts())[:200])
+    if root is not None:
+        tap(find(root, None, contains="Provider 1"))
+        root, _ = wait_for("back on Provider 1", lambda r: find(r, "hubProvider") is not None and "Provider 1" in find(r, "hubProvider").get("text", ""), 60)
+        check("choosing Provider 1 switches back to it", root is not None, "; ".join(texts())[:200])
     crashes = [l for l in shell("logcat", "-d", "-b", "crash", check=False).splitlines() if PKG in l]
     check("app did not crash", not crashes, "\n".join(crashes[:5]))
     with open(os.path.join(OUT, "logcat.txt"), "w") as f:
