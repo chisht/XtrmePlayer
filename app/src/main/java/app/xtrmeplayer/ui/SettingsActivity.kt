@@ -25,6 +25,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val store by lazy { CredentialStore(this) }
 
+    override fun onResume() {
+        super.onResume()
+        showHidden(AppPrefs(this))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
@@ -61,15 +66,11 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         showHidden(prefs)
-        binding.unhide.setOnClickListener {
-            val count = prefs.hiddenChannels.size + prefs.hiddenGroups.size
-            if (count == 0) { Toast.makeText(this, "Nothing is hidden. Hold OK on a channel or group to hide it.", Toast.LENGTH_LONG).show(); return@setOnClickListener }
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Show everything again?")
-                .setMessage("${prefs.hiddenChannels.size} channels and ${prefs.hiddenGroups.size} groups are hidden.")
-                .setPositiveButton("Show all") { _, _ -> prefs.hiddenChannels = emptySet(); prefs.hiddenGroups = emptySet(); showHidden(prefs) }
-                .setNegativeButton("Cancel", null)
-                .show()
+        binding.unhide.setOnClickListener { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
+        binding.advancedToggle.setOnClickListener {
+            val open = binding.advancedBox.visibility != View.VISIBLE
+            binding.advancedBox.visibility = if (open) View.VISIBLE else View.GONE
+            binding.advancedToggle.text = if (open) "Advanced \u25BE" else "Advanced \u25B8"
         }
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
@@ -109,7 +110,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showHidden(prefs: AppPrefs) {
         val count = prefs.hiddenChannels.size + prefs.hiddenGroups.size
-        binding.unhide.text = if (count == 0) "Hidden channels and groups" else "Hidden channels and groups ($count)"
+        binding.unhide.text = if (count == 0) "Manage groups" else "Manage groups ($count hidden)"
     }
 
     private fun showReport() {
