@@ -24,7 +24,7 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
     private val gate = Semaphore(3)
 
     private fun client(): XtreamClient? = try {
-        CredentialStore(appContext).load().takeIf { it.configured }?.let { XtreamClient(it) }
+        CredentialStore(appContext).load().takeIf { it.configured && !it.isPlaylist }?.let { XtreamClient(it) }
     } catch (_: Exception) { null }
 
     private fun cached(channel: Channel, now: Long): List<Programme> =

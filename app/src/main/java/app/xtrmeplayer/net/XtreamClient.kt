@@ -285,6 +285,8 @@ class XtreamClient(
     }
 
     private fun mediaUrl(kind: String, id: String, extension: String): String {
+        // A playlist provider has no ids to build links from: each channel and movie carries its own.
+        if (credentials.isPlaylist) return app.xtrmeplayer.data.PlayerDb.current()?.streamUrl(id).orEmpty()
         val user = URLEncoder.encode(credentials.username, "UTF-8").replace("+", "%20")
         val pass = URLEncoder.encode(credentials.password, "UTF-8").replace("+", "%20")
         return "${server.toString().trimEnd('/')}/$kind/$user/$pass/$id.$extension"

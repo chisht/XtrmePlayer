@@ -62,7 +62,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.save.setOnClickListener {
             saveTraktFields()
             val before = store.load()
-            val after = Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString())
+            val after = before.copy(server = binding.server.text.toString(), username = binding.username.text.toString(), password = binding.password.text.toString(), userAgent = binding.userAgent.text.toString())
             store.save(after)
             // A running update is only restarted when the login changed; otherwise pressing this must not throw away minutes of downloading.
             val loginChanged = before.server != after.server || before.username != after.username || before.password != after.password || before.userAgent != after.userAgent
@@ -124,6 +124,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun runConnectionTest() {
         val saved = store.load()
         if (!saved.configured) return
+        if (saved.isPlaylist) { binding.connResult.visibility = View.VISIBLE; binding.connResult.text = "A playlist does not report connection counts, so there is nothing to test."; return }
         binding.connTest.isEnabled = false
         binding.connResult.visibility = View.VISIBLE
         binding.connResult.text = "Close every other player on this account first (other apps, other devices), or the numbers cannot be trusted."
@@ -233,6 +234,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun checkAccount() {
         val saved = store.load()
         if (!saved.configured) { binding.accountInfo.text = "Sign in first."; return }
+        if (saved.isPlaylist) { binding.accountInfo.text = "A playlist has no account details (expiry, connections)."; return }
         binding.accountCheck.isEnabled = false
         binding.accountInfo.text = "Checking…"
         lifecycleScope.launch {

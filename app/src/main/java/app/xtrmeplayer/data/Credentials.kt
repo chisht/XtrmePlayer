@@ -9,11 +9,17 @@ data class Credentials(
     val username: String = "",
     val password: String = "",
     val userAgent: String = DEFAULT_USER_AGENT,
+    /** "xtream" (server, username, password) or "m3u" (server is the playlist link; [epgUrl] is an optional XMLTV guide link). */
+    val type: String = TYPE_XTREAM,
+    val epgUrl: String = "",
 ) {
-    val configured get() = server.isNotBlank() && username.isNotBlank()
+    val isPlaylist get() = type == TYPE_M3U
+    val configured get() = server.isNotBlank() && (isPlaylist || username.isNotBlank())
 
     companion object {
         const val DEFAULT_USER_AGENT = "TiviMate/5.3.3 (Android 12)"
+        const val TYPE_XTREAM = "xtream"
+        const val TYPE_M3U = "m3u"
     }
 }
 

@@ -49,12 +49,13 @@ object ProviderSwitch {
 
 internal fun Provider.toJson() = JSONObject()
     .put("id", id).put("name", name).put("server", credentials.server).put("username", credentials.username)
-    .put("password", credentials.password).put("ua", credentials.userAgent)
+    .put("password", credentials.password).put("ua", credentials.userAgent).put("type", credentials.type).put("epg", credentials.epgUrl)
 
 internal fun providerFromJson(o: JSONObject) = Provider(
     o.getString("id"), o.optString("name", "Provider"),
     Credentials(o.optString("server"), o.optString("username"), o.optString("password"),
-        o.optString("ua").ifBlank { Credentials.DEFAULT_USER_AGENT }),
+        o.optString("ua").ifBlank { Credentials.DEFAULT_USER_AGENT },
+        o.optString("type").ifBlank { Credentials.TYPE_XTREAM }, o.optString("epg")),
 )
 
 internal fun parseProviders(json: String): List<Provider> = try {

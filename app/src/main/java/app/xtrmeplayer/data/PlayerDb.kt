@@ -6,7 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context, val fileName: String) : SQLiteOpenHelper(context, fileName, null, 4) {
+class PlayerDb private constructor(context: Context, val fileName: String) : SQLiteOpenHelper(context, fileName, null, 5) {
     // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
     // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
     private val writeLock = Any()
@@ -29,6 +29,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         db.execSQL("CREATE TABLE favourites(channel_id TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)")
         db.execSQL(WATCH_SCHEMA)
+        db.execSQL(STREAM_URLS_SCHEMA)
         createIndexes(db)
     }
 
@@ -46,6 +47,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         }
         if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS epg_names${EPG_NAMES_SCHEMA}")
         if (oldVersion < 4) db.execSQL(WATCH_SCHEMA)
+        if (oldVersion < 5) db.execSQL(STREAM_URLS_SCHEMA)
     }
 
     private fun createIndexes(db: SQLiteDatabase) {
@@ -311,6 +313,23 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         return rows.map { (key, series) -> if (movies) key.substringAfter(':') else series }.filter { it.isNotBlank() }.distinct().take(limit)
     }
 
+    /** Replaces the links of a playlist provider (empty for a provider that builds its links from stream ids). */
+    fun replaceStreamUrls(urls: Map<String, String>) = synchronized(writeLock) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("stream_urls", null, null)
+            val insert = db.compileStatement("INSERT OR REPLACE INTO stream_urls(id,url) VALUES(?,?)")
+            urls.forEach { (id, url) -> insert.clearBindings(); insert.bindString(1, id); insert.bindString(2, url); insert.executeInsert() }
+            insert.close()
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+
+    fun streamUrl(id: String): String? = readableDatabase.rawQuery("SELECT url FROM stream_urls WHERE id=?", arrayOf(id)).use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+
     fun lastSync(): Long = readableDatabase.rawQuery("SELECT value FROM meta WHERE key='last_sync'", null).use {
         if (it.moveToFirst()) it.string(0).toLongOrNull() ?: 0 else 0
     }
@@ -321,9 +340,13 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
     }
 
     companion object {
+        /** A playlist (M3U) provider has no stream ids to build links from: each channel or movie carries its own link. */
+        const val STREAM_URLS_SCHEMA = "CREATE TABLE IF NOT EXISTS stream_urls(id TEXT PRIMARY KEY,url TEXT NOT NULL)"
         const val WATCH_SCHEMA = "CREATE TABLE IF NOT EXISTS watch(key TEXT PRIMARY KEY,title TEXT,position_ms INTEGER,duration_ms INTEGER,watched INTEGER DEFAULT 0,updated INTEGER,series_id TEXT DEFAULT '')"
         const val MEDIA_LIST_LIMIT = 2000
         @Volatile private var instance: PlayerDb? = null
+        /** The database in use right now, if any (for code that has no context at hand). */
+        fun current(): PlayerDb? = instance
         /** The database of the active provider; each provider has its own file. Switching provider switches the file. */
         fun get(context: Context): PlayerDb {
             val file = ProviderState.dbFile(context)
