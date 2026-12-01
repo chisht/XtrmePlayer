@@ -14,7 +14,7 @@ import app.xtrmeplayer.net.XtreamClient
 import app.xtrmeplayer.work.SyncWorker
 import kotlinx.coroutines.launch
 
-class SetupActivity : AppCompatActivity() {
+class SetupActivity : ThemedActivity() {
     private lateinit var binding: ActivitySetupBinding
     private val store by lazy { CredentialStore(this) }
     private var addMode = false

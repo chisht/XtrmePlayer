@@ -7,7 +7,7 @@ import app.xtrmeplayer.data.ProviderState
 import app.xtrmeplayer.data.WatchNext
 
 /** Opens a movie or series from a Continue Watching entry, on the provider it came from. */
-class DeepLinkActivity : AppCompatActivity() {
+class DeepLinkActivity : ThemedActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val parts = WatchNext.parse(intent?.data)

@@ -39,15 +39,15 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
     private val slotMs = 30 * 60_000L
 
     private val colours = Colours(
-        background = ContextCompat.getColor(context, R.color.background),
-        block = ContextCompat.getColor(context, R.color.programme),
-        current = ContextCompat.getColor(context, R.color.current_programme),
-        focus = ContextCompat.getColor(context, R.color.surface_focus),
-        accent = ContextCompat.getColor(context, R.color.accent),
-        text = ContextCompat.getColor(context, R.color.text_primary),
-        muted = ContextCompat.getColor(context, R.color.text_muted),
-        secondary = ContextCompat.getColor(context, R.color.text_secondary),
-        divider = ContextCompat.getColor(context, R.color.divider),
+        background = context.themeColor(R.attr.xpBackground),
+        block = context.themeColor(R.attr.xpProgramme),
+        current = context.themeColor(R.attr.xpCurrentProgramme),
+        focus = context.themeColor(R.attr.xpSurfaceFocus),
+        accent = context.themeColor(R.attr.xpAccent),
+        text = context.themeColor(R.attr.xpTextPrimary),
+        muted = context.themeColor(R.attr.xpTextMuted),
+        secondary = context.themeColor(R.attr.xpTextSecondary),
+        divider = context.themeColor(R.attr.xpDivider),
     )
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2.5f) }

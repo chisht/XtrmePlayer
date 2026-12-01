@@ -17,7 +17,7 @@ import app.xtrmeplayer.data.KeyMapStore
 import app.xtrmeplayer.databinding.ActivityKeysBinding
 
 /** Settings > Remote keys: see what each action is set to, and change it by pressing the key you want. */
-class KeysActivity : AppCompatActivity() {
+class KeysActivity : ThemedActivity() {
     private lateinit var binding: ActivityKeysBinding
     private val adapter = Adapter()
 
@@ -96,13 +96,13 @@ class KeysActivity : AppCompatActivity() {
             val view = TextView(parent.context).apply {
                 layoutParams = ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 if (viewType == 0) {
-                    setTextColor(resources.getColor(R.color.accent, null)); textSize = 15f
+                    setTextColor(themeColor(R.attr.xpAccent)); textSize = 15f
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                     setPadding(0, (14 * density).toInt(), 0, (6 * density).toInt())
                 } else {
                     (layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = (6 * density).toInt()
                     setBackgroundResource(R.drawable.card_background)
-                    setTextColor(resources.getColor(R.color.text_primary, null)); textSize = 14f
+                    setTextColor(themeColor(R.attr.xpTextPrimary)); textSize = 14f
                     minHeight = (44 * density).toInt()
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt())

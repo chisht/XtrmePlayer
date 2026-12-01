@@ -20,7 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class SeriesActivity : AppCompatActivity() {
+class SeriesActivity : ThemedActivity() {
     private lateinit var binding: ActivitySeriesBinding
     private val db by lazy { PlayerDb.get(this) }
     private val seriesId by lazy { intent.getStringExtra(EXTRA_ID).orEmpty() }

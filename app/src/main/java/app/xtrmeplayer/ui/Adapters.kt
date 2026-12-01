@@ -88,11 +88,11 @@ class ChannelAdapter(
         val current = epg.nowNext(item, now).firstOrNull()
         if (current == null) {
             b.programme.text = "No programme information"
-            b.programme.setTextColor(b.programme.resources.getColor(R.color.text_muted, null))
+            b.programme.setTextColor(b.programme.context.themeColor(R.attr.xpTextMuted))
             b.progress.visibility = View.INVISIBLE
         } else {
             b.programme.text = "${time(current.start)}  ${current.title}"
-            b.programme.setTextColor(b.programme.resources.getColor(R.color.text_secondary, null))
+            b.programme.setTextColor(b.programme.context.themeColor(R.attr.xpTextSecondary))
             val live = current.start <= now
             b.progress.visibility = if (live) View.VISIBLE else View.INVISIBLE
             b.progress.progress = progressPercent(current, now)

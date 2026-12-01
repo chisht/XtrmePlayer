@@ -34,7 +34,7 @@ import java.util.Locale
  * Two searches, as in the Kodi add-on: one across channels, movies and series, and one for programme titles in the
  * TV guide ("On now" and "Coming up"). Earlier searches are kept for each.
  */
-class SearchActivity : AppCompatActivity() {
+class SearchActivity : ThemedActivity() {
     private lateinit var binding: ActivitySearchBinding
     private val db by lazy { PlayerDb.get(this) }
     private val prefs by lazy { AppPrefs(this) }
