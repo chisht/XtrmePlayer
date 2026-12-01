@@ -176,6 +176,15 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def open_streams():
+    """How many live streams the fake provider has open right now (-1 if it cannot be asked)."""
+    import urllib.request
+    try:
+        return int(urllib.request.urlopen("http://127.0.0.1:8080/_open", timeout=5).read())
+    except Exception:
+        return -1
+
+
 def provider_log():
     try:
         return open(LOG).read()
@@ -341,10 +350,12 @@ def run():
     check("the mini player plays live video beside the channel list",
           "/live/u/p%40ss/101.ts" in provider_log() and mini_luma > 40, "mean luma %.1f, frame %s" % (mini_luma, frame is not None))
     check("the selected channel's schedule is shown beside the mini player", any("News1.uk show" in t for t in texts(root)))
+    check("one stream is open while the preview plays", open_streams() == 1, "open streams: %s" % open_streams())
     tap(find(root, "title", text="News One"))
     root, _ = wait_for("player", lambda r: find(r, "playerView"), 30)
     check("pressing OK on the playing channel goes full screen", root is not None)
     time.sleep(6)
+    check("one stream is open after the preview hands over to full screen (no leftover connection)", open_streams() == 1, "open streams: %s" % open_streams())
     shot = screenshot("player-101")
     brightness = video_brightness(shot)
     check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
@@ -385,6 +396,27 @@ def run():
     check("player activity is on screen", "PlayerActivity" in resumed)
     key(4)  # back
     time.sleep(1)
+
+    # ---------------------------------------------------------------- the sequence that showed "2 of 2" on a real TV
+    # Full screen, Back, Down, OK, OK: the connection count must stay at one stream the whole way.
+    def dpad(code):
+        shell("input", "dpad", "keyevent", str(code), check=False)
+    # The Back that left full screen was pressed just above; the stream should have gone back to the preview.
+    root, _ = wait_for("back on Live TV", lambda r: find(r, "miniFrame") is not None, 15)
+    time.sleep(3)
+    check("Back from full screen leaves one stream open", open_streams() == 1, "open streams: %s" % open_streams())
+    dpad(20)
+    time.sleep(1)
+    dpad(23)
+    time.sleep(5)
+    check("choosing another channel keeps one stream open", open_streams() == 1, "open streams: %s" % open_streams())
+    dpad(23)
+    root, _ = wait_for("full screen again", lambda r: find(r, "playerView"), 20)
+    time.sleep(6)
+    check("OK on it again goes full screen with one stream open", root is not None and open_streams() == 1,
+          "player: %s, open streams: %s" % (root is not None, open_streams()))
+    key(4)
+    time.sleep(2)
 
     # ---------------------------------------------------------------- guide screen (grid + mini player)
     open_section("hubGuide")

@@ -88,9 +88,21 @@ def short_epg(stream_id):
          "start_timestamp": str(NOW + h * 3600), "stop_timestamp": str(NOW + h * 3600 + 3600)} for h in range(0, 4)]}
 
 
+# Live streams open right now. The account reports it as active_cons (like a real provider), and /_open returns it
+# so a test can check the app never holds more streams than it should.
+OPEN = 0
+OPEN_LOCK = threading.Lock()
+
+
+def account():
+    out = json.loads(json.dumps(ACCOUNT))
+    out["user_info"]["active_cons"] = str(OPEN)
+    return out
+
+
 def api(action, q):
     if not action:
-        return ACCOUNT
+        return account()
     table = {"get_live_categories": LIVE_CATEGORIES, "get_live_streams": LIVE, "get_vod_categories": VOD_CATEGORIES,
              "get_vod_streams": VOD, "get_series_categories": SERIES_CATEGORIES, "get_series": SERIES}
     if action in table:
@@ -125,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
         q = dict(urllib.parse.parse_qsl(u.query))
         if u.path.startswith('/live/'):
             return self.stream(u.path)
+        if u.path == '/_open':
+            return self.send(str(OPEN).encode(), 'text/plain')
         if u.path == '/xmltv.php':
             if OPTS.no_epg:
                 return self.send(b'not found', 'text/plain', code=404)
@@ -154,6 +168,9 @@ class Handler(BaseHTTPRequestHandler):
                '-vf', vf,
                '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-c:a', 'aac', '-f', 'mpegts', '-']
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+        global OPEN
+        with OPEN_LOCK:
+            OPEN += 1
         try:
             self.send_response(200)
             self.send_header('Content-Type', 'video/mp2t')
@@ -167,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             proc.kill()
+            with OPEN_LOCK:
+                OPEN -= 1
 
 
 def export(directory):
