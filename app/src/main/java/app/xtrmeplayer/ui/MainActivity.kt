@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.KeyEvent
 import android.os.SystemClock
+import app.xtrmeplayer.data.syncWatched
 import app.xtrmeplayer.data.CrashLog
 import android.view.View
 import android.widget.Toast
@@ -76,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         categoryAdapter = CategoryAdapter({ selectCategory(it.id) }, ::groupOptions)
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
         startupPending = savedInstanceState == null && prefs.resumeLast
+        if (savedInstanceState == null) syncTraktInBackground()
         guardFocus()
         scheduleAdapter = ProgrammeAdapter(::onProgrammeClick, ::scheduleOptions)
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
@@ -150,6 +152,20 @@ class MainActivity : AppCompatActivity() {
         if (categoryId == "continue") { binding.emptyState.text = "Nothing in progress. Start a movie or episode and it will appear here."; return }
         binding.emptyState.text = if (syncRunning) "Loading your channels. The first download takes a few minutes and nothing can be browsed until the channel list is saved. After that you can watch while the TV guide finishes."
         else "Nothing here yet. Press Refresh to download your channels."
+    }
+
+    /** On a fresh start, refresh the Trakt watched list if it is linked and more than 12 hours old. */
+    private fun syncTraktInBackground() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val store = app.xtrmeplayer.data.TraktStore(this@MainActivity)
+                if (!store.load().linked) return@launch
+                val cache = app.xtrmeplayer.data.TraktCache(this@MainActivity)
+                val now = System.currentTimeMillis() / 1000
+                if (now - cache.load().fetched < 12 * 3600) return@launch
+                app.xtrmeplayer.data.TraktClient(store).syncWatched(cache, now)
+            } catch (_: Exception) { }
+        }
     }
 
     /** The catalogue kind the current tab shows. */
@@ -236,7 +252,8 @@ class MainActivity : AppCompatActivity() {
                 val (media, watched) = withContext(Dispatchers.IO) {
                     val list = if (categoryId == "continue") db.continueIds(mode).mapNotNull { db.mediaItem(mode, it) }
                     else db.media(mode, categoryId, prefs.hideAdult)
-                    list to (if (mode == "movies") db.watchMap("movie") else emptyMap<String, app.xtrmeplayer.data.WatchState>())
+                    list to (if (mode == "movies") app.xtrmeplayer.data.overlayMovies(list, db.watchMap("movie"), app.xtrmeplayer.data.TraktCache(this@MainActivity).load())
+                             else emptyMap<String, app.xtrmeplayer.data.WatchState>())
                 }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
@@ -283,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         showSchedule(channel)
         previewJob?.cancel()
         if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
-            previewJob = lifecycleScope.launch { delay(PREVIEW_WAIT_MS); mini.play(channel) }
+            previewJob = lifecycleScope.launch { delay(prefs.previewDelaySeconds * 1000L); mini.play(channel) }
         }
     }
 
@@ -396,6 +413,7 @@ class MainActivity : AppCompatActivity() {
         Option(if (mini.active && mini.channel?.id == channel.id) "Watch full screen" else "Watch") { onChannelClick(channel) },
         Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") { toggleFavourite(channel) },
         Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
+        Option(Catchup.describe(channel)) { Toast.makeText(this, Catchup.describe(channel), Toast.LENGTH_LONG).show() },
         Option("Show in guide") { startActivity(GuideActivity.intent(this, categoryId, channel.id)) },
         Option("Hide channel") {
             prefs.hiddenChannels = prefs.hiddenChannels + channel.id
@@ -457,9 +475,5 @@ class MainActivity : AppCompatActivity() {
         }
         // Run it in the background worker like the automatic update does, so only one update ever runs at a time.
         SyncWorker.refreshNow(this, replace = false)
-    }
-
-    private companion object {
-        const val PREVIEW_WAIT_MS = 2000L
     }
 }

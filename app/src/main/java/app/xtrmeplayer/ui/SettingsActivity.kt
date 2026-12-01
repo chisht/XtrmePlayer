@@ -1,6 +1,7 @@
 package app.xtrmeplayer.ui
 
 import android.content.Intent
+import app.xtrmeplayer.data.syncWatched
 import app.xtrmeplayer.data.PlayerDb
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -41,10 +42,18 @@ class SettingsActivity : AppCompatActivity() {
         binding.hideAdult.isChecked = prefs.hideAdult
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
-        binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked }
+        binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
+        binding.previewDelay.scaleOnFocus(1.05f)
+        binding.previewDelay.setOnClickListener {
+            val steps = listOf(1, 2, 3, 5, 8, 10)
+            prefs.previewDelaySeconds = steps.firstOrNull { it > prefs.previewDelaySeconds } ?: steps.first()
+            showPreviewDelay(prefs)
+        }
+        showPreviewDelay(prefs)
         binding.resumeSwitch.isChecked = prefs.resumeLast
         binding.resumeSwitch.setOnCheckedChangeListener { _, checked -> prefs.resumeLast = checked }
         binding.save.setOnClickListener {
+            saveTraktFields()
             store.save(Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString()))
             SyncWorker.schedule(this); SyncWorker.refreshNow(this)
             Toast.makeText(this, "Saved. Refresh queued.", Toast.LENGTH_SHORT).show(); finish()
@@ -69,6 +78,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         showHidden(prefs)
         binding.accountCheck.setOnClickListener { checkAccount() }
+        setupTrakt()
         if (credentials.configured) checkAccount()
         binding.unhide.setOnClickListener { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
         binding.advancedToggle.setOnClickListener {
@@ -112,6 +122,83 @@ class SettingsActivity : AppCompatActivity() {
         binding.adaptSwitch.setOnCheckedChangeListener { _, checked -> prefs.adaptToLimit = checked }
     }
 
+    // ------------------------------------------------------------------ Trakt
+
+    private val traktStore by lazy { app.xtrmeplayer.data.TraktStore(this) }
+    private val traktClient by lazy { app.xtrmeplayer.data.TraktClient(traktStore) }
+
+    private fun setupTrakt() {
+        val account = traktStore.load()
+        binding.traktClientId.setText(account.clientId); binding.traktSecret.setText(account.clientSecret)
+        binding.traktLink.setOnClickListener { linkTrakt() }
+        binding.traktSync.setOnClickListener { syncTrakt() }
+        binding.traktUnlink.setOnClickListener {
+            lifecycleScope.launch {
+                try { traktClient.unlink() } catch (_: Exception) { }
+                app.xtrmeplayer.data.TraktCache(this@SettingsActivity).clear()
+                showTrakt()
+            }
+        }
+        showTrakt()
+    }
+
+    private fun saveTraktFields() {
+        traktStore.save(traktStore.load().copy(clientId = binding.traktClientId.text.toString().trim(), clientSecret = binding.traktSecret.text.toString().trim()))
+    }
+
+    private fun showTrakt(message: String? = null) {
+        val account = traktStore.load()
+        binding.traktStatus.text = message ?: when {
+            account.linked -> "Linked${if (account.username.isNotBlank()) " as ${account.username}" else ""}. What you watch is sent to Trakt."
+            account.configured -> "Not linked yet. Press Link Trakt account."
+            else -> "Not set up."
+        }
+        binding.traktLink.isEnabled = !account.linked
+        binding.traktSync.isEnabled = account.linked
+        binding.traktUnlink.isEnabled = account.linked
+    }
+
+    /** Shows a short code to type at trakt.tv/activate, then waits for Trakt to confirm it. */
+    private fun linkTrakt() {
+        saveTraktFields()
+        if (!traktStore.load().configured) { showTrakt("Enter the Client ID and Secret first."); return }
+        lifecycleScope.launch {
+            val code = try { traktClient.deviceCode() } catch (e: Exception) { showTrakt(e.message); return@launch }
+            if (code == null) { showTrakt("Trakt did not accept the Client ID. Check it and try again."); return@launch }
+            val dialog = androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                .setTitle("Link Trakt")
+                .setMessage("On your phone or computer go to\n${code.url}\nand enter this code:\n\n${code.userCode}")
+                .setNegativeButton("Cancel", null).show()
+            var interval = code.interval
+            val end = System.currentTimeMillis() + code.expiresIn * 1000L
+            var failure: String? = null
+            var linked = false
+            while (dialog.isShowing && System.currentTimeMillis() < end) {
+                kotlinx.coroutines.delay(interval * 1000L)
+                if (!dialog.isShowing) break
+                val poll = try { traktClient.pollToken(code) } catch (e: Exception) { failure = e.message; break }
+                if (poll is app.xtrmeplayer.data.TraktPoll.Linked) { linked = true; break }
+                if (poll is app.xtrmeplayer.data.TraktPoll.SlowDown) interval++
+                if (poll is app.xtrmeplayer.data.TraktPoll.Failed) { failure = poll.message; break }
+            }
+            dialog.dismiss()
+            showTrakt(failure)
+            if (linked) syncTrakt()
+        }
+    }
+
+    private fun syncTrakt() {
+        binding.traktSync.isEnabled = false
+        showTrakt("Downloading your watched list…")
+        lifecycleScope.launch {
+            val message = try {
+                val (movies, shows) = withContext(Dispatchers.IO) { traktClient.syncWatched(app.xtrmeplayer.data.TraktCache(this@SettingsActivity)) }
+                "Synced: $movies movies and $shows shows watched on Trakt."
+            } catch (e: Exception) { e.message }
+            showTrakt(message)
+        }
+    }
+
     /** Asks the provider for the subscription's status, end date and connections. */
     private fun checkAccount() {
         val saved = store.load()
@@ -128,6 +215,11 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountInfo.text = text
             binding.accountCheck.isEnabled = true
         }
+    }
+
+    private fun showPreviewDelay(prefs: AppPrefs) {
+        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)"
+        binding.previewDelay.isEnabled = prefs.previewOnFocus
     }
 
     private fun showHidden(prefs: AppPrefs) {

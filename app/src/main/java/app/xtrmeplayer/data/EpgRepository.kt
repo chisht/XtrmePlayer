@@ -19,6 +19,7 @@ class EpgRepository private constructor(context: Context) {
     private val appContext = context.applicationContext
     private val db = PlayerDb.get(appContext)
     private val remote = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
+    private val archiveCache = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val gate = Semaphore(3)
 
@@ -52,8 +53,29 @@ class EpgRepository private constructor(context: Context) {
         }
     }
 
-    /** Programmes between [from] and [to] for a schedule view. Suspends for the provider fallback. */
+    /**
+     * Programmes between [from] and [to] for a schedule view. For a channel with an archive, a window that reaches into
+     * the past also takes the provider's archive listing, since that is what can be replayed.
+     */
     suspend fun schedule(channel: Channel, from: Long, to: Long): List<Programme> {
+        val base = scheduleFromGuide(channel, from, to)
+        val now = System.currentTimeMillis()
+        if (!channel.archive || from >= now - 30 * 60_000L) return base
+        val archive = archiveListing(channel).filter { it.stop > from && it.start < to }
+        return Catchup.merge(base, archive, now)
+    }
+
+    private suspend fun archiveListing(channel: Channel): List<Programme> {
+        val now = System.currentTimeMillis()
+        archiveCache[channel.id]?.takeIf { now - it.first < TTL_MS }?.let { return it.second }
+        val listing = withContext(Dispatchers.IO) {
+            gate.withPermit { try { client()?.archiveEpg(channel.id) ?: emptyList() } catch (_: Exception) { emptyList() } }
+        }
+        archiveCache[channel.id] = now to listing
+        return listing
+    }
+
+    private suspend fun scheduleFromGuide(channel: Channel, from: Long, to: Long): List<Programme> {
         val guide = withContext(Dispatchers.IO) { db.programmes(channel, from, to) }
         if (guide.isNotEmpty()) return guide
         val now = System.currentTimeMillis()

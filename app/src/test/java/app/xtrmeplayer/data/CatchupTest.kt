@@ -23,7 +23,12 @@ class CatchupTest {
         assertTrue(Catchup.canReplay(channel(days = 3), programme(now - 2 * 24 * hour), now))
         assertFalse(Catchup.canReplay(channel(days = 3), programme(now - 4 * 24 * hour), now))
         assertFalse(Catchup.canReplay(channel(archive = false), programme(now - hour), now))
-        assertNull(Catchup.windowStart(channel(days = 0), now))
+        assertNull(Catchup.windowStart(channel(archive = false, days = 3), now))
+        // The flag is on but the provider gives no length: assume 3 days rather than hiding catch-up.
+        assertEquals(now - 3 * 24 * hour, Catchup.windowStart(channel(days = 0), now))
+        assertTrue(Catchup.canReplay(channel(days = 0), programme(now - 2 * hour), now))
+        assertEquals("Catch-up: available, 3 days", Catchup.describe(channel(days = 3)))
+        assertTrue(Catchup.describe(channel(archive = false)).contains("does not offer"))
     }
 
     @Test fun theProgrammeOnNowCanBeWatchedFromStartButAFutureOneCannot() {
@@ -36,6 +41,18 @@ class CatchupTest {
         assertEquals(31, Catchup.minutes(programme(now, 30 * 60_000L + 1)))
         assertEquals(1, Catchup.minutes(programme(now, 0)))
         assertEquals(65, Catchup.minutes(programme(now), Catchup.PAD_MINUTES))
+    }
+
+    @Test fun pastComesFromTheArchiveListingAndTheGuideKeepsNowAndLater() {
+        val old = programme(now - 5 * hour).copy(title = "Archive A")
+        val older = programme(now - 3 * hour).copy(title = "Archive B")
+        val guidePast = programme(now - 2 * hour).copy(title = "Guide past")
+        val onNow = programme(now - hour / 2).copy(title = "Now")
+        val later = programme(now + hour).copy(title = "Later")
+        val merged = Catchup.merge(listOf(guidePast, onNow, later), listOf(old, older, onNow), now)
+        assertEquals(listOf("Archive A", "Archive B", "Now", "Later"), merged.map { it.title })
+        // No archive listing: the guide is used as it is.
+        assertEquals(listOf("Guide past", "Now", "Later"), Catchup.merge(listOf(guidePast, onNow, later), emptyList(), now).map { it.title })
     }
 
     @Test fun providerListingTimesAreNormalised() {

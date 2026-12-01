@@ -11,9 +11,25 @@ object Catchup {
     /** The list never reaches back further than this, however long the provider keeps its archive. */
     private const val MAX_DAYS = 7
 
-    /** The earliest programme start that can be replayed, or null when the channel has no archive. */
-    fun windowStart(channel: Channel, now: Long): Long? =
-        if (channel.archive && channel.archiveDays > 0) now - minOf(channel.archiveDays, MAX_DAYS) * DAY_MS else null
+    /** Assumed archive length when a provider turns the archive on but does not say how many days it keeps. */
+    private const val DEFAULT_DAYS = 3
+
+    /**
+     * The earliest programme start that can be replayed, or null when the channel has no archive. The provider's archive
+     * flag is what counts: some providers switch it on but leave the number of days empty or 0.
+     */
+    fun windowStart(channel: Channel, now: Long): Long? {
+        if (!channel.archive) return null
+        val days = if (channel.archiveDays > 0) channel.archiveDays else DEFAULT_DAYS
+        return now - minOf(days, MAX_DAYS) * DAY_MS
+    }
+
+    /** What to tell the user about a channel's archive (menu text). */
+    fun describe(channel: Channel): String = when {
+        !channel.archive -> "Catch-up: the provider does not offer it for this channel"
+        channel.archiveDays > 0 -> "Catch-up: available, ${channel.archiveDays} days"
+        else -> "Catch-up: available (the provider gives no length, assuming $DEFAULT_DAYS days)"
+    }
 
     /** Programmes that have started (finished ones, and the one on now, via "Watch from start") and are still in the archive. */
     fun canReplay(channel: Channel, programme: Programme, now: Long): Boolean {
@@ -23,6 +39,16 @@ object Catchup {
 
     /** Extra minutes asked for after the scheduled end, because programmes often overrun (the Kodi add-on pads by 5 too). */
     const val PAD_MINUTES = 5
+
+    /**
+     * The schedule with its past part taken from the provider's archive listing, because that is the part the provider can
+     * replay. The guide keeps what is on now and later. With no archive listing the guide is left as it is.
+     */
+    fun merge(guide: List<Programme>, archive: List<Programme>, now: Long): List<Programme> {
+        val past = archive.filter { it.stop <= now }
+        if (past.isEmpty()) return guide
+        return (past + guide.filter { it.stop > now }).sortedBy { it.start }
+    }
 
     fun minutes(programme: Programme, pad: Int = 0): Int =
         (Math.ceil((programme.stop - programme.start) / 60_000.0).toInt() + pad).coerceAtLeast(1)

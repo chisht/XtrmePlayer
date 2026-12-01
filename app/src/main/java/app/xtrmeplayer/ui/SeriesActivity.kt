@@ -45,6 +45,7 @@ class SeriesActivity : AppCompatActivity() {
                     if (cached.isNotEmpty()) cached else XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also { db.replaceEpisodes(seriesId, it) }
                 }
                 episodes.clear(); episodes.addAll(loaded); adapter.notifyDataSetChanged()
+                refreshWatch()
                 binding.status.text = "${loaded.size} episodes"
             } catch (e: Exception) { binding.status.text = e.message ?: "Unable to load episodes" }
         }
@@ -58,7 +59,10 @@ class SeriesActivity : AppCompatActivity() {
     /** Reloads what has been watched and redraws only the episodes that changed, so focus stays put. */
     private fun refreshWatch() {
         lifecycleScope.launch {
-            val new = withContext(Dispatchers.IO) { db.watchMap("episode") }
+            val new = withContext(Dispatchers.IO) {
+                app.xtrmeplayer.data.overlayEpisodes(intent.getStringExtra(EXTRA_NAME).orEmpty(), episodes.toList(), db.watchMap("episode"),
+                    app.xtrmeplayer.data.TraktCache(this@SeriesActivity).load())
+            }
             val old = watch
             watch = new
             episodes.forEachIndexed { index, e -> if (old[e.id] != new[e.id]) adapter.notifyItemChanged(index) }
@@ -82,7 +86,8 @@ class SeriesActivity : AppCompatActivity() {
 
     private fun play(episode: Episode) {
         val client = XtreamClient(CredentialStore(this).load())
-        startActivity(PlayerActivity.episodeIntent(this, client.episodeUrl(episode.id, episode.extension), "S${episode.season} E${episode.number}  ${episode.title}", "episode:${episode.id}", seriesId))
+        startActivity(PlayerActivity.episodeIntent(this, client.episodeUrl(episode.id, episode.extension), "S${episode.season} E${episode.number}  ${episode.title}", "episode:${episode.id}", seriesId,
+            intent.getStringExtra(EXTRA_NAME).orEmpty(), episode.season, episode.number))
     }
 
     inner class Adapter : RecyclerView.Adapter<Adapter.Holder>() {

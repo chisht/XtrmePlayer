@@ -135,7 +135,8 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
     fun channels(categoryId: String? = null, favouritesOnly: Boolean = false, hideAdult: Boolean = false): List<Channel> {
         val where = mutableListOf<String>()
         val args = mutableListOf<String>()
-        if (!categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
+        // The Favourites group is not a provider category ("fav"), so it must not also filter on one.
+        if (!favouritesOnly && !categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
         if (favouritesOnly) where += "EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id)"
         val sql = "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c" +
             (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) + " ORDER BY c.pos"
@@ -174,11 +175,13 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         Episode(it.string(0), it.string(1), it.int(2), it.int(3), it.string(4), it.string(5), it.string(6), it.string(7))
     } }
 
-    fun toggleFavourite(id: String): Boolean {
-        val favourite = readableDatabase.rawQuery("SELECT 1 FROM favourites WHERE channel_id=?", arrayOf(id)).use { it.moveToFirst() }
-        if (favourite) writableDatabase.delete("favourites", "channel_id=?", arrayOf(id))
-        else writableDatabase.insert("favourites", null, ContentValues().apply { put("channel_id", id) })
-        return !favourite
+    /** Adds or removes a favourite. Looks and changes on the same connection, under the write lock, so two quick presses cannot race. */
+    fun toggleFavourite(id: String): Boolean = synchronized(writeLock) {
+        val database = writableDatabase
+        val favourite = database.rawQuery("SELECT 1 FROM favourites WHERE channel_id=?", arrayOf(id)).use { it.moveToFirst() }
+        if (favourite) database.delete("favourites", "channel_id=?", arrayOf(id))
+        else database.insert("favourites", null, ContentValues().apply { put("channel_id", id) })
+        !favourite
     }
 
     private fun hasProgrammes(key: String): Boolean = key.isNotBlank() && readableDatabase.rawQuery(

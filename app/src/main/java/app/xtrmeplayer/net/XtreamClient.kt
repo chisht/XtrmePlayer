@@ -50,6 +50,22 @@ class XtreamClient(
     suspend fun series(): List<MediaItem> = streamObjects("get_series", ::seriesFrom)
 
     /** Per-channel guide from the provider API; used when the XMLTV guide has nothing for a channel. */
+    /**
+     * The provider's archive listing for a channel: what aired recently, with the provider's own flag for what can be
+     * replayed. Many providers' XMLTV guide has nothing for past programmes, so catch-up needs this.
+     */
+    suspend fun archiveEpg(streamId: String): List<Programme> {
+        val root = request("get_simple_data_table", mapOf("stream_id" to streamId)) as? JsonObject ?: return emptyList()
+        return (root["epg_listings"]?.asArray() ?: emptyList()).mapNotNull { entry ->
+            val item = entry as? JsonObject ?: return@mapNotNull null
+            if (item.value("has_archive") == "0") return@mapNotNull null
+            val start = item.value("start_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            val stop = item.value("stop_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
+            val title = decodeText(item.value("title"))
+            if (title.isBlank()) null else Programme(streamId, start, stop, title, decodeText(item.value("description")))
+        }.sortedBy { it.start }
+    }
+
     suspend fun shortEpg(streamId: String, limit: Int = 4): List<Programme> {
         val root = request("get_short_epg", mapOf("stream_id" to streamId, "limit" to limit.toString())) as? JsonObject
             ?: return emptyList()

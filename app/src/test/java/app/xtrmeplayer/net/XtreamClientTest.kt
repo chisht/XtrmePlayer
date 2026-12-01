@@ -126,4 +126,15 @@ class XtreamClientTest {
         server.enqueue(MockResponse().setBody("""{"epg_listings":[]}"""))
         assertEquals(null, client.catchupStart("42", 1_699_999_200_000L))
     }
+
+    @Test fun archiveListingKeepsOnlyReplayableProgrammes() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"epg_listings":[
+            {"title":"QQ==","description":"RA==","start_timestamp":"1699995600","stop_timestamp":"1699999200","has_archive":1},
+            {"title":"Qg==","start_timestamp":"1699999200","stop_timestamp":"1700002800","has_archive":0},
+            {"title":"Qw==","start_timestamp":"1700002800","stop_timestamp":"1700006400"}]}"""))
+        val listing = client.archiveEpg("42")
+        assertEquals(listOf("A", "C"), listing.map { it.title })
+        assertEquals(1_699_995_600_000L, listing.first().start)
+        assertEquals("get_simple_data_table", server.takeRequest().requestUrl?.queryParameter("action"))
+    }
 }
