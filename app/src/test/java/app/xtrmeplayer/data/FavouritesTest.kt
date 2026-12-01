@@ -23,6 +23,8 @@ class FavouritesTest {
             listOf(Channel("10", 1, "News One", "", "", "1", 0), Channel("11", 2, "Sport One", "", "", "2", 1), Channel("12", 3, "News Two", "", "", "1", 2)),
             emptyList(), emptyList(),
         )
+        // The database is shared between tests in a run, and a catalogue refresh never touches favourites: start clean.
+        db.writableDatabase.execSQL("DELETE FROM favourites")
     }
     @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
 
