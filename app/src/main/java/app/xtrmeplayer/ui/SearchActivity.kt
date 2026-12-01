@@ -71,6 +71,17 @@ class SearchActivity : AppCompatActivity() {
         else { binding.query.setText(preset); binding.results.requestFocus() }
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Page up and down (whatever keys are set in Remote keys) move through the results.
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val key = app.xtrmeplayer.data.KeyMapStore.get(this).resolve(app.xtrmeplayer.data.KeyContext.BROWSE, event.keyCode)
+            if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP || key == app.xtrmeplayer.data.KeyAction.PAGE_DOWN) {
+                if (pageList(binding.results, if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP) -1 else 1) != null) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun setMode(guide: Boolean) {
         guideMode = guide
         binding.searchAll.isSelected = !guide
