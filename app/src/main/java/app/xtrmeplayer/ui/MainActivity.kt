@@ -368,6 +368,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Bottom right of Live TV: the programme on now (or the next one) for the highlighted channel, and what follows it. */
+    private fun showDetail(programmes: List<Programme>, now: Long) {
+        val current = programmes.firstOrNull { it.start <= now && it.stop > now } ?: programmes.firstOrNull { it.start > now }
+        if (current == null) {
+            binding.detailTitle.text = "No guide information"
+            binding.detailTime.text = ""
+            binding.detailProgress.visibility = View.GONE
+            binding.detailDescription.text = ""
+            binding.detailNext.text = ""
+            return
+        }
+        val live = current.start <= now
+        binding.detailTitle.text = current.title
+        binding.detailTime.text = (if (live) "NOW  \u00B7  " else "") + "${time(current.start)} \u2013 ${time(current.stop)}"
+        binding.detailProgress.visibility = if (live) View.VISIBLE else View.GONE
+        binding.detailProgress.progress = progressPercent(current, now)
+        binding.detailDescription.text = current.description.ifBlank { "No description available." }
+        val next = programmes.firstOrNull { it.start >= current.stop }
+        binding.detailNext.text = next?.let { "Next  \u00B7  ${time(it.start)}  ${it.title}" } ?: ""
+    }
+
+    /** The programme list with replays, as a menu: the Live TV screen shows details, not a list. */
+    private fun showProgrammeList(channel: Channel) {
+        shownChannel = channel
+        lifecycleScope.launch {
+            val now = System.currentTimeMillis()
+            val from = Catchup.windowStart(channel, now) ?: (now - 60 * 60_000L)
+            val programmes = epg.schedule(channel, from, now + 12 * 60 * 60_000L)
+            if (programmes.isEmpty()) { Toast.makeText(this@MainActivity, "No guide information for this channel", Toast.LENGTH_SHORT).show(); return@launch }
+            showOptions(this@MainActivity, channel.name, programmes.map { p ->
+                Option("${time(p.start)}  ${p.title}" + (if (p.stop <= now) "   (replay)" else if (p.start <= now) "   (now)" else "")) { onProgrammeClick(p) }
+            })
+        }
+    }
+
     private fun showSchedule(channel: Channel) {
         shownChannel = channel
         binding.liveTitle.text = channel.name
@@ -384,11 +419,8 @@ class MainActivity : AppCompatActivity() {
                 val live = programmes.indexOfFirst { it.start <= now && it.stop > now }
                 if (live > 0) binding.liveSchedule.scrollToPosition(live)
             }
-            binding.liveSub.text = when {
-                programmes.isEmpty() -> "No guide information for this channel"
-                archiveFrom != null -> "Select a past programme to replay it  ·  hold OK for more"
-                else -> "Now and next  ·  Select to watch"
-            }
+            binding.liveSub.text = if (programmes.isEmpty()) "No guide information for this channel" else "Select to watch"
+            showDetail(programmes, now)
         }
     }
 
@@ -602,6 +634,7 @@ class MainActivity : AppCompatActivity() {
         Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") { toggleFavourite(channel) },
         Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
         Option(Catchup.describe(channel)) { Toast.makeText(this, Catchup.describe(channel), Toast.LENGTH_LONG).show() },
+        Option("Programmes and replays") { showProgrammeList(channel) },
         Option("Show in guide") { startActivity(GuideActivity.intent(this, categoryId, channel.id)) },
         Option("Hide channel") {
             prefs.hiddenChannels = prefs.hiddenChannels + channel.id

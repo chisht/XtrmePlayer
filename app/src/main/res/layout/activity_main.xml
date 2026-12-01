@@ -29,7 +29,14 @@
             </FrameLayout>
             <TextView android:id="@+id/liveTitle" android:gravity="center_horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:textColor="@color/text_primary" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
             <TextView android:id="@+id/liveSub" android:gravity="center_horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:textColor="@color/text_muted" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
-            <androidx.recyclerview.widget.RecyclerView android:id="@+id/liveSchedule" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:clipChildren="true" />
+            <androidx.recyclerview.widget.RecyclerView android:id="@+id/liveSchedule" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone" android:clipToPadding="false" android:clipChildren="true" />
+            <LinearLayout android:id="@+id/liveDetail" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:padding="14dp" android:background="@drawable/card_background">
+                <TextView android:id="@+id/detailTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text_primary" android:textSize="20sp" android:textStyle="bold" android:maxLines="2" android:ellipsize="end" />
+                <TextView android:id="@+id/detailTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/accent" android:textSize="14sp" />
+                <ProgressBar android:id="@+id/detailProgress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="8dp" android:visibility="gone" />
+                <TextView android:id="@+id/detailDescription" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="10dp" android:textColor="@color/text_secondary" android:textSize="15sp" android:ellipsize="end" />
+                <TextView android:id="@+id/detailNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_muted" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>
