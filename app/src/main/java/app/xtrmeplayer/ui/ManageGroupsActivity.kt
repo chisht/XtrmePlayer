@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Tick several groups and hide or show them in one go. Live TV, Movies and Series each keep their own list. */
-class ManageGroupsActivity : AppCompatActivity() {
+class ManageGroupsActivity : ThemedActivity() {
     private lateinit var binding: ActivityManageGroupsBinding
     private val prefs by lazy { AppPrefs(this) }
     private val db by lazy { PlayerDb.get(this) }
@@ -84,7 +84,7 @@ class ManageGroupsActivity : AppCompatActivity() {
                 minHeight = (44 * resources.displayMetrics.density).toInt()
                 setPadding(24, 10, 24, 10)
                 setBackgroundResource(R.drawable.card_background)
-                setTextColor(resources.getColor(R.color.text_primary, null))
+                setTextColor(themeColor(R.attr.xpTextPrimary))
                 textSize = 14f
                 isFocusable = true
                 scaleOnFocus(1.02f)

@@ -17,7 +17,7 @@ import app.xtrmeplayer.databinding.ActivityProvidersBinding
 import app.xtrmeplayer.databinding.RowResultBinding
 
 /** The list of providers: use one, rename it, remove it, or add another. */
-class ProvidersActivity : AppCompatActivity() {
+class ProvidersActivity : ThemedActivity() {
     private lateinit var binding: ActivityProvidersBinding
     private val store by lazy { CredentialStore(this) }
     private val rows = mutableListOf<Row>()

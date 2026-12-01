@@ -1,15 +1,30 @@
 <resources>
     <style name="Theme.XtrmePlayer" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="xpBackground">@color/background</item>
+        <item name="xpSurface">@color/surface</item>
+        <item name="xpSurfaceAlt">@color/surface_alt</item>
+        <item name="xpSurfaceFocus">@color/surface_focus</item>
+        <item name="xpAccent">@color/accent</item>
+        <item name="xpAccentDark">@color/accent_dark</item>
+        <item name="xpAccentSoft">@color/accent_soft</item>
+        <item name="xpTextPrimary">@color/text_primary</item>
+        <item name="xpTextSecondary">@color/text_secondary</item>
+        <item name="xpTextMuted">@color/text_muted</item>
+        <item name="xpLiveRed">@color/live_red</item>
+        <item name="xpDivider">@color/divider</item>
+        <item name="xpProgramme">@color/programme</item>
+        <item name="xpCurrentProgramme">@color/current_programme</item>
+        <item name="alertDialogTheme">@style/XpAlertDialog</item>
         <item name="android:windowActivityTransitions">true</item>
-        <item name="colorPrimary">@color/accent</item>
-        <item name="colorPrimaryVariant">@color/accent_dark</item>
-        <item name="colorSecondary">@color/accent</item>
-        <item name="android:colorBackground">@color/background</item>
-        <item name="android:windowBackground">@color/background</item>
-        <item name="android:statusBarColor">@color/background</item>
-        <item name="android:navigationBarColor">@color/background</item>
-        <item name="android:textColorPrimary">@color/text_primary</item>
-        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="colorPrimary">?attr/xpAccent</item>
+        <item name="colorPrimaryVariant">?attr/xpAccentDark</item>
+        <item name="colorSecondary">?attr/xpAccent</item>
+        <item name="android:colorBackground">?attr/xpBackground</item>
+        <item name="android:windowBackground">?attr/xpBackground</item>
+        <item name="android:statusBarColor">?attr/xpBackground</item>
+        <item name="android:navigationBarColor">?attr/xpBackground</item>
+        <item name="android:textColorPrimary">?attr/xpTextPrimary</item>
+        <item name="android:textColorSecondary">?attr/xpTextSecondary</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
     <style name="TvButton" parent="Widget.MaterialComponents.Button">
@@ -43,5 +58,25 @@
         <item name="textAllCaps">false</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
+    </style>
+    <!-- The context menus and choice lists: the app's own surface, a border in the accent colour, rounded corners. -->
+    <style name="XpAlertDialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_background</item>
+        <item name="android:textColorPrimary">?attr/xpTextPrimary</item>
+        <item name="android:textColorSecondary">?attr/xpTextSecondary</item>
+        <item name="android:listViewStyle">@style/XpDialogList</item>
+        <item name="colorPrimary">?attr/xpAccent</item>
+        <item name="colorAccent">?attr/xpAccent</item>
+        <item name="android:colorAccent">?attr/xpAccent</item>
+        <item name="buttonBarPositiveButtonStyle">@style/XpDialogButton</item>
+        <item name="buttonBarNegativeButtonStyle">@style/XpDialogButton</item>
+    </style>
+    <style name="XpDialogList" parent="android:Widget.Material.ListView">
+        <item name="android:listSelector">@drawable/dialog_item_selector</item>
+        <item name="android:divider">@null</item>
+        <item name="android:dividerHeight">0dp</item>
+    </style>
+    <style name="XpDialogButton" parent="Widget.MaterialComponents.Button.TextButton.Dialog">
+        <item name="android:textColor">?attr/xpAccent</item>
     </style>
 </resources>

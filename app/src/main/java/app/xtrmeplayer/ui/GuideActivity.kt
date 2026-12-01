@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The TV grid for one group, with the programme details and a mini player along the bottom. */
-class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
+class GuideActivity : ThemedActivity(), GuideGridView.Listener {
     private lateinit var binding: ActivityGuideBinding
     private lateinit var mini: MiniPlayer
     private val db by lazy { PlayerDb.get(this) }

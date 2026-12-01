@@ -39,7 +39,7 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-class PlayerActivity : AppCompatActivity() {
+class PlayerActivity : ThemedActivity() {
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
     private val db by lazy { PlayerDb.get(this) }

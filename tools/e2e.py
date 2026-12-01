@@ -597,6 +597,27 @@ def run():
         tap(find(root, None, contains="Provider 1"))
         root, _ = wait_for("back on Provider 1", lambda r: find(r, "hubProvider") is not None and "Provider 1" in find(r, "hubProvider").get("text", ""), 60)
         check("choosing Provider 1 switches back to it", root is not None, "; ".join(texts())[:200])
+    # ---------------------------------------------------------------- colour skins
+    open_section("hubSettings")
+    wait_for("settings for skins", lambda r: find(r, "server"), 15)
+    tap(reveal("skinButton"))
+    root, _ = wait_for("skin choices", lambda r: find(r, None, contains="Ocean") is not None, 10)
+    check("'Colour skin' opens a list of skins", root is not None, "; ".join(texts())[:200])
+    screenshot("skin-choices")
+    if root is not None:
+        tap(find(root, None, contains="Ocean"))
+        root, _ = wait_for("main menu in the new skin", lambda r: find(r, "hubLive"), 15)
+        check("choosing a skin restarts on the main menu", root is not None)
+        screenshot("skin-ocean-menu")
+        open_section("hubSettings")
+        wait_for("settings again", lambda r: find(r, "server"), 15)
+        screenshot("skin-ocean-settings")
+        tap(reveal("skinButton"))
+        root, _ = wait_for("skin choices again", lambda r: find(r, None, contains="Midnight") is not None, 10)
+        if root is not None:
+            tap(find(root, None, contains="Midnight"))
+            wait_for("main menu back in Midnight", lambda r: find(r, "hubLive"), 15)
+
     # ---------------------------------------------------------------- leaving the app asks first
     def resumed():
         out = shell("dumpsys", "activity", "activities", check=False)

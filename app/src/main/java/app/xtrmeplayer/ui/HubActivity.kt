@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The main menu: where the app opens (unless set otherwise) and where Back from every section returns. */
-class HubActivity : AppCompatActivity() {
+class HubActivity : ThemedActivity() {
     private lateinit var binding: ActivityHubBinding
     private val prefs by lazy { AppPrefs(this) }
 

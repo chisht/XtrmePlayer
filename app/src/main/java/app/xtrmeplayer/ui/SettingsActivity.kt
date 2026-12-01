@@ -22,7 +22,7 @@ import android.view.View
 import app.xtrmeplayer.databinding.ActivitySettingsBinding
 import app.xtrmeplayer.work.SyncWorker
 
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : ThemedActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val store by lazy { CredentialStore(this) }
 
@@ -57,6 +57,16 @@ class SettingsActivity : AppCompatActivity() {
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
         binding.smoothSwitch.isChecked = prefs.smoothTransition
         binding.smoothSwitch.setOnCheckedChangeListener { _, checked -> prefs.smoothTransition = checked }
+        binding.skinButton.scaleOnFocus(1.05f)
+        binding.skinButton.text = "Colour skin: " + Skins.of(prefs.skin).label
+        binding.skinButton.setOnClickListener {
+            val skins = Skins.all
+            choose("Colour skin", skins.map { it.label }, skins.indexOfFirst { it.key == prefs.skin }) {
+                prefs.skin = skins[it].key
+                // Every open screen still wears the old colours: start again from the main menu.
+                startActivity(Intent(this, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            }
+        }
         binding.bufferButton.scaleOnFocus(1.05f)
         binding.bufferButton.setOnClickListener { prefs.vodBuffer = prefs.vodBuffer.next(); showBuffer(prefs) }
         showBuffer(prefs)

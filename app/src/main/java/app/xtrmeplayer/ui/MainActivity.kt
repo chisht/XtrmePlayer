@@ -36,7 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ThemedActivity() {
     private lateinit var binding: ActivityMainBinding
     private val db by lazy { PlayerDb.get(this) }
     private lateinit var categoryAdapter: CategoryAdapter
