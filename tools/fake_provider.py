@@ -46,6 +46,9 @@ LIVE = [
     {"num": 6, "name": "UK | News Two HD", "stream_id": 106, "stream_icon": "", "epg_channel_id": "", "category_id": "1"},
     {"num": 7, "name": "Sport Two", "stream_id": 107, "stream_icon": "", "epg_channel_id": "sport.two", "category_id": "2"},
 ]
+# A long run of channels in their own group, so the key-stress test has a list that really scrolls.
+LIVE += [{"num": 100 + i, "name": "Bulk %02d" % i, "stream_id": 1000 + i, "stream_icon": "", "epg_channel_id": "", "category_id": "9"} for i in range(1, 61)]
+LIVE_CATEGORIES.append({"category_id": "9", "category_name": "Bulk"})
 VOD_CATEGORIES = [{"category_id": "10", "category_name": "Action"}, {"category_id": "11", "category_name": "XXX Movies"}]
 VOD = [
     {"name": "Beach Movie (2021)", "stream_id": 555, "stream_icon": "", "rating": "7.1", "container_extension": "mkv", "category_id": "10"},

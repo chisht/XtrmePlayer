@@ -223,6 +223,40 @@ def run():
     # "Adult Swim" is a group of cartoons: its channel is listed and the group itself is not mistaken for adult.
     check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in groups, "channels: %s; groups: %s" % ("Cartoons" in seen, "; ".join(groups)[:200]))
 
+    # ---------------------------------------------------------------- fast keys in the channel list
+    # Reported on a real TV: fast Up/Down in Live TV sometimes jumped the cursor to a tab or to Search/Refresh/Settings.
+    # Give the list focus, then fire bursts of key presses and check the cursor is still on a channel row every time.
+    chrome = {"tabLive", "tabGuide", "tabMovies", "tabSeries", "search", "refresh", "settings"}
+
+    def focused_row(r):
+        for n in nodes(r):
+            if n.get("focused") == "true":
+                return n
+        return None
+
+    root = dump()
+    tap(find(root, "title", text="News One"))
+    time.sleep(1.5)
+    sequence = [("20", 30), ("19", 12), ("20", 30), ("19", 20), ("20", 25), ("19", 8)]
+    lost = []
+    for code, count in sequence:
+        shell("input", "keyevent", *([code] * count))
+        time.sleep(1.0)
+        node = focused_row(dump())
+        names = [d.get("text", "") for d in node.iter()] if node is not None else []
+        where = rid(node) if node is not None else "nothing"
+        on_row = any(t.startswith("Bulk") or t in ("News One", "Cartoons", "Adult Swim", "UK | News Two HD", "Sport Two") or "Sport" in t for t in names)
+        if where in chrome or not on_row:
+            lost.append("%s x%s -> focus on %s %s" % ("down" if code == "20" else "up", count, where, names[:3]))
+    check("fast Up/Down keeps the cursor in the channel list (never jumps to a tab or Search)", not lost, "; ".join(lost))
+    screenshot("fast-keys")
+    # Back to the top so the rest of the run sees the list as before.
+    for _ in range(12):
+        if find(dump(), "title", text="News One") is not None:
+            break
+        shell("input", "keyevent", *(["19"] * 10))
+        time.sleep(0.6)
+
     # ---------------------------------------------------------------- guide status and now/next
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
     check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
