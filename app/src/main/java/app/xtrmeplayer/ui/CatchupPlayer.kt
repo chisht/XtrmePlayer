@@ -31,6 +31,6 @@ fun AppCompatActivity.playCatchup(channel: Channel, programme: Programme, releas
         }
         val url = XtreamClient(credentials).timeshiftUrl(channel.id, programme.start, Catchup.minutes(programme), zone)
         release()
-        startActivity(PlayerActivity.episodeIntent(url, "${channel.name}  ·  ${programme.title}"))
+        startActivity(PlayerActivity.episodeIntent(this, url, "${channel.name}  ·  ${programme.title}"))
     }
 }
