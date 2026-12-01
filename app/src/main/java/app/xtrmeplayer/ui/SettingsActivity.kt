@@ -38,6 +38,18 @@ class SettingsActivity : AppCompatActivity() {
         val credentials = store.load()
         binding.server.setText(credentials.server); binding.username.setText(credentials.username)
         binding.password.setText(credentials.password); binding.userAgent.setText(credentials.userAgent)
+        if (credentials.isPlaylist) {
+            // A playlist has no login: its link takes the server's place, and the guide link is the one extra.
+            binding.usernameLayout.visibility = android.view.View.GONE
+            binding.passwordLayout.visibility = android.view.View.GONE
+            binding.serverLayout.hint = "Playlist link (.m3u or .m3u8)"
+            binding.epgLayout.visibility = android.view.View.VISIBLE
+            binding.epgUrl.setText(credentials.epgUrl)
+            binding.accountCheck.visibility = android.view.View.GONE
+            binding.accountInfo.visibility = android.view.View.GONE
+            binding.connTest.visibility = android.view.View.GONE
+            binding.adaptSwitch.visibility = android.view.View.GONE
+        }
         val prefs = AppPrefs(this)
         binding.hideAdult.isChecked = prefs.hideAdult
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
@@ -62,7 +74,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.save.setOnClickListener {
             saveTraktFields()
             val before = store.load()
-            val after = before.copy(server = binding.server.text.toString(), username = binding.username.text.toString(), password = binding.password.text.toString(), userAgent = binding.userAgent.text.toString())
+            val after = before.copy(server = binding.server.text.toString(), username = binding.username.text.toString(), password = binding.password.text.toString(), userAgent = binding.userAgent.text.toString(), epgUrl = if (before.isPlaylist) binding.epgUrl.text.toString().trim() else before.epgUrl)
             store.save(after)
             // A running update is only restarted when the login changed; otherwise pressing this must not throw away minutes of downloading.
             val loginChanged = before.server != after.server || before.username != after.username || before.password != after.password || before.userAgent != after.userAgent

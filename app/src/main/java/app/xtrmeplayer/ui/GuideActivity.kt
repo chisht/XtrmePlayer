@@ -85,6 +85,12 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         mini.adoptReturned() // the stream the full-screen player gave back
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        // A stream still held by this screen when it is destroyed (and not handed to full screen) is closed here.
+        if (isFinishing) mini.destroy()
+    }
+
     override fun onStop() {
         super.onStop()
         previewJob?.cancel()
