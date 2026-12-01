@@ -385,7 +385,7 @@ def run():
     # Full screen, Back, Down, OK, OK: the connection count must stay at one stream the whole way.
     def dpad(code):
         shell("input", "dpad", "keyevent", str(code), check=False)
-    dpad(4)
+    # The Back that left full screen was pressed just above; the stream should have gone back to the preview.
     root, _ = wait_for("back on Live TV", lambda r: find(r, "miniFrame") is not None, 15)
     time.sleep(3)
     check("Back from full screen leaves one stream open", open_streams() == 1, "open streams: %s" % open_streams())
