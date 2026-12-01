@@ -19,6 +19,9 @@ import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Catchup
+import app.xtrmeplayer.data.KeyAction
+import app.xtrmeplayer.data.KeyContext
+import app.xtrmeplayer.data.KeyMapStore
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.Programme
 import app.xtrmeplayer.data.WatchProgress
@@ -362,9 +365,8 @@ class MainActivity : AppCompatActivity() {
             if (digit >= 0) { numberEntry.digit(digit); return true }
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val direction = pagingDirection(event.keyCode)
-            // Pages whichever list has the cursor: groups, channels or the schedule.
-            if (direction != 0) focusedList()?.let { page(it, direction); return true }
+            val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
+            if (action != null && runKeyAction(action, event.repeatCount)) return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -385,6 +387,48 @@ class MainActivity : AppCompatActivity() {
     private fun recallChannel() {
         val previous = visibleChannels.firstOrNull { it.id == prefs.previousChannelId }
         if (previous != null) tuneTo(previous) else Toast.makeText(this, "No previous channel", Toast.LENGTH_SHORT).show()
+    }
+
+    /** What a mapped key does on the home screen. Returns false when it does not apply here, so the key behaves as usual. */
+    private fun runKeyAction(action: KeyAction, repeat: Int): Boolean {
+        if (repeat > 0 && action != KeyAction.PAGE_UP && action != KeyAction.PAGE_DOWN) return false
+        return when (action) {
+            KeyAction.PAGE_UP, KeyAction.PAGE_DOWN -> {
+                val list = focusedList() ?: return false
+                page(list, if (action == KeyAction.PAGE_UP) -1 else 1); true
+            }
+            KeyAction.OPTIONS -> currentFocus?.performLongClick() ?: false
+            KeyAction.FAVOURITE -> {
+                val channel = if (mode == "live") visibleChannels.getOrNull(lastItemPos) ?: shownChannel else null
+                channel?.let { toggleFavourite(it); true } ?: false
+            }
+            KeyAction.GROUP_LIST -> { focusGroups(); true }
+            KeyAction.NEXT_GROUP -> { changeGroup(1); true }
+            KeyAction.PREVIOUS_GROUP -> { changeGroup(-1); true }
+            KeyAction.RECALL -> if (mode == "live") { recallChannel(); true } else false
+            KeyAction.SEARCH_TITLE -> {
+                val name = if (mode == "live") shownChannel?.name?.let { ChannelName.base(it) } else null
+                name?.let { startActivity(SearchActivity.intent(this, it)); true } ?: false
+            }
+            KeyAction.OPEN_SEARCH -> { startActivity(SearchActivity.intent(this)); true }
+            KeyAction.OPEN_GUIDE -> { openGuide(); true }
+            else -> false
+        }
+    }
+
+    private fun focusGroups() {
+        val index = categories.indexOfFirst { it.id == categoryId }.coerceAtLeast(0)
+        binding.categories.scrollToPosition(index)
+        binding.categories.post { binding.categories.findViewHolderForAdapterPosition(index)?.itemView?.requestFocus() }
+    }
+
+    private fun changeGroup(step: Int) {
+        if (categories.isEmpty()) return
+        val current = categories.indexOfFirst { it.id == categoryId }.coerceAtLeast(0)
+        val target = categories[(current + step + categories.size) % categories.size]
+        categoryAdapter.selected = target.id
+        categoryAdapter.notifyDataSetChanged()
+        selectCategory(target.id)
     }
 
     private fun focusedList(): androidx.recyclerview.widget.RecyclerView? {

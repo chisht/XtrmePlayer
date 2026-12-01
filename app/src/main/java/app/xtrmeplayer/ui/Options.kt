@@ -1,7 +1,6 @@
 package app.xtrmeplayer.ui
 
 import android.content.Context
-import android.view.KeyEvent
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 
@@ -17,13 +16,9 @@ fun showOptions(context: Context, title: String, options: List<Option>) {
         .show()
 }
 
-/** Hold OK or press Menu on this view to open its context menu. */
+/** Hold OK on this view to open its context menu. The Options key (Menu, blue, or whatever is set in Remote keys) does the same. */
 fun View.onOptions(open: () -> Unit) {
     setOnLongClickListener { open(); true }
-    setOnKeyListener { _, keyCode, event ->
-        if (keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP) { open(); true }
-        else keyCode == KeyEvent.KEYCODE_MENU
-    }
 }
 
 /** Programme menu: look the title up in the guide (other airings) or among movies and series. */

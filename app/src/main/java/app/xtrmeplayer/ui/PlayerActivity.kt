@@ -17,6 +17,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.KeyAction
+import app.xtrmeplayer.data.KeyContext
+import app.xtrmeplayer.data.KeyMapStore
 import app.xtrmeplayer.data.WatchProgress
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.CredentialStore
@@ -214,6 +217,23 @@ class PlayerActivity : AppCompatActivity() {
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
     }
 
+    private fun toggleFavourite() {
+        val channel = channels.getOrNull(position) ?: return
+        lifecycleScope.launch {
+            val added = withContext(Dispatchers.IO) { db.toggleFavourite(channel.id) }
+            Toast.makeText(this@PlayerActivity, if (added) "Added to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openOptions() {
+        val channel = channels.getOrNull(position) ?: return
+        showOptions(this, channel.name, listOf(
+            Option("Add or remove favourite") { toggleFavourite() },
+            Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
+            Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
+        ))
+    }
+
     /** 0: back to the channel watched before this one. */
     private fun recall() {
         val id = AppPrefs(this).previousChannelId
@@ -350,12 +370,22 @@ class PlayerActivity : AppCompatActivity() {
             val digit = NumberEntry.digitOf(event.keyCode)
             if (digit >= 0) { numberEntry.digit(digit); return true }
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { playChannel(position - 1); return true }
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> { playChannel(position + 1); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { playChannel(position - 1); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { playChannel(position + 1); return true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     channels.getOrNull(position)?.let { showProgramme(it) }
                     showOverlay()
                 }
+            }
+            // The other keys are whatever is set in Settings > Remote keys.
+            when (KeyMapStore.get(this).resolve(KeyContext.PLAYER, event.keyCode)) {
+                KeyAction.CHANNEL_UP -> { playChannel(position - 1); return true }
+                KeyAction.CHANNEL_DOWN -> { playChannel(position + 1); return true }
+                KeyAction.PLAYER_RECALL -> { recall(); return true }
+                KeyAction.INFO -> { channels.getOrNull(position)?.let { showProgramme(it) }; showOverlay(); return true }
+                KeyAction.PLAYER_FAVOURITE -> { toggleFavourite(); return true }
+                KeyAction.PLAYER_OPTIONS -> { openOptions(); return true }
+                else -> {}
             }
         }
         return super.dispatchKeyEvent(event)

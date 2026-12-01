@@ -43,6 +43,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
+        binding.keysButton.scaleOnFocus(1.05f)
+        binding.keysButton.setOnClickListener { startActivity(Intent(this, KeysActivity::class.java)) }
         binding.previewDelay.scaleOnFocus(1.05f)
         binding.previewDelay.setOnClickListener {
             val steps = listOf(1, 2, 3, 5, 8, 10)
