@@ -19,9 +19,7 @@ import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.Channel
-import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.Programme
-import app.xtrmeplayer.net.XtreamClient
 import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
@@ -308,7 +306,7 @@ class MainActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         when {
             programme.stop > now -> onChannelClick(channel)
-            Catchup.canReplay(channel, programme, now) -> playCatchup(channel, programme)
+            Catchup.canReplay(channel, programme, now) -> playCatchup(channel, programme) { mini.release() }
             else -> Toast.makeText(this, "This programme is no longer in the archive", Toast.LENGTH_SHORT).show()
         }
     }
@@ -317,26 +315,9 @@ class MainActivity : AppCompatActivity() {
         val channel = shownChannel
         val now = System.currentTimeMillis()
         val replay = if (channel != null && Catchup.canReplay(channel, programme, now))
-            listOf(Option(if (programme.stop > now) "Watch from the start" else "Watch (catch-up)") { playCatchup(channel, programme) })
+            listOf(Option(if (programme.stop > now) "Watch from the start" else "Watch (catch-up)") { playCatchup(channel, programme) { mini.release() } })
         else emptyList()
         programmeOptions(this, programme.title, replay)
-    }
-
-    /** Opens the provider's archive stream for one programme in the full-screen player (with its seek bar). */
-    private fun playCatchup(channel: Channel, programme: Programme) {
-        lifecycleScope.launch {
-            val zone = withContext(Dispatchers.IO) {
-                var id = prefs.serverTimezone
-                if (id.isBlank()) {
-                    id = try { XtreamClient(CredentialStore(this@MainActivity).load()).serverTimezone() } catch (_: Exception) { "" }
-                    if (id.isNotBlank()) prefs.serverTimezone = id
-                }
-                java.util.TimeZone.getTimeZone(id.ifBlank { "UTC" })
-            }
-            val url = XtreamClient(CredentialStore(this@MainActivity).load()).timeshiftUrl(channel.id, programme.start, Catchup.minutes(programme), zone)
-            mini.release() // hand the connection to the full-screen player
-            startActivity(PlayerActivity.episodeIntent(url, "${channel.name}  ·  ${programme.title}"))
-        }
     }
 
     private fun setLivePanel(live: Boolean) {

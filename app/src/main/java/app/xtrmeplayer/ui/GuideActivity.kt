@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
+import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.EpgRepository
@@ -48,7 +49,11 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         binding.groupList.layoutManager = LinearLayoutManager(this)
         binding.groupList.adapter = groupAdapter
         onBackPressedDispatcher.addCallback(this, closeOnBack)
-        binding.grid.bind(lifecycleScope, this) { channel, from, to -> epg.schedule(channel, from, to) }
+        binding.grid.replayable = { channel, programme -> Catchup.canReplay(channel, programme, System.currentTimeMillis()) }
+        // Channels with an archive also load what already aired, so Left walks back through it.
+        binding.grid.bind(lifecycleScope, this) { channel, from, to ->
+            epg.schedule(channel, minOf(from, Catchup.windowStart(channel, System.currentTimeMillis()) ?: from), to)
+        }
         lifecycleScope.launch {
             groups = withContext(Dispatchers.IO) {
                 buildList {
@@ -131,8 +136,12 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
             },
             Option("Change group (now ${group.name})") { openGroups() },
         )
-        if (programme == null) showOptions(this, channel.name, channelItems)
-        else programmeOptions(this, programme.title, channelItems)
+        if (programme == null) { showOptions(this, channel.name, channelItems); return }
+        val now = System.currentTimeMillis()
+        val replay = if (Catchup.canReplay(channel, programme, now))
+            listOf(Option(if (programme.stop > now) "Watch from the start" else "Watch (catch-up)") { playCatchup(channel, programme) { mini.release() } })
+        else emptyList()
+        programmeOptions(this, programme.title, replay + channelItems)
     }
 
     /** Reload the group but keep the cursor on this channel. */
@@ -172,6 +181,11 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     override fun onActivate(channel: Channel, programme: Programme?) {
         val now = System.currentTimeMillis()
+        if (programme != null && programme.stop <= now) {
+            if (Catchup.canReplay(channel, programme, now)) playCatchup(channel, programme) { mini.release() }
+            else Toast.makeText(this, "This programme is no longer in the archive.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (programme != null && programme.start > now) {
             Toast.makeText(this, "Starts at ${time(programme.start)}. Select a programme that is on now to watch ${channel.name}.", Toast.LENGTH_LONG).show()
             return
