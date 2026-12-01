@@ -11,9 +11,25 @@ object Catchup {
     /** The list never reaches back further than this, however long the provider keeps its archive. */
     private const val MAX_DAYS = 7
 
-    /** The earliest programme start that can be replayed, or null when the channel has no archive. */
-    fun windowStart(channel: Channel, now: Long): Long? =
-        if (channel.archive && channel.archiveDays > 0) now - minOf(channel.archiveDays, MAX_DAYS) * DAY_MS else null
+    /** Assumed archive length when a provider turns the archive on but does not say how many days it keeps. */
+    private const val DEFAULT_DAYS = 3
+
+    /**
+     * The earliest programme start that can be replayed, or null when the channel has no archive. The provider's archive
+     * flag is what counts: some providers switch it on but leave the number of days empty or 0.
+     */
+    fun windowStart(channel: Channel, now: Long): Long? {
+        if (!channel.archive) return null
+        val days = if (channel.archiveDays > 0) channel.archiveDays else DEFAULT_DAYS
+        return now - minOf(days, MAX_DAYS) * DAY_MS
+    }
+
+    /** What to tell the user about a channel's archive (menu text). */
+    fun describe(channel: Channel): String = when {
+        !channel.archive -> "Catch-up: the provider does not offer it for this channel"
+        channel.archiveDays > 0 -> "Catch-up: available, ${channel.archiveDays} days"
+        else -> "Catch-up: available (the provider gives no length, assuming $DEFAULT_DAYS days)"
+    }
 
     /** Programmes that have started (finished ones, and the one on now, via "Watch from start") and are still in the archive. */
     fun canReplay(channel: Channel, programme: Programme, now: Long): Boolean {

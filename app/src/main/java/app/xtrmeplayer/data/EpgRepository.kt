@@ -60,7 +60,7 @@ class EpgRepository private constructor(context: Context) {
     suspend fun schedule(channel: Channel, from: Long, to: Long): List<Programme> {
         val base = scheduleFromGuide(channel, from, to)
         val now = System.currentTimeMillis()
-        if (!channel.archive || channel.archiveDays <= 0 || from >= now - 30 * 60_000L) return base
+        if (!channel.archive || from >= now - 30 * 60_000L) return base
         val archive = archiveListing(channel).filter { it.stop > from && it.start < to }
         return Catchup.merge(base, archive, now)
     }

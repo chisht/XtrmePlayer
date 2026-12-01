@@ -23,7 +23,12 @@ class CatchupTest {
         assertTrue(Catchup.canReplay(channel(days = 3), programme(now - 2 * 24 * hour), now))
         assertFalse(Catchup.canReplay(channel(days = 3), programme(now - 4 * 24 * hour), now))
         assertFalse(Catchup.canReplay(channel(archive = false), programme(now - hour), now))
-        assertNull(Catchup.windowStart(channel(days = 0), now))
+        assertNull(Catchup.windowStart(channel(archive = false, days = 3), now))
+        // The flag is on but the provider gives no length: assume 3 days rather than hiding catch-up.
+        assertEquals(now - 3 * 24 * hour, Catchup.windowStart(channel(days = 0), now))
+        assertTrue(Catchup.canReplay(channel(days = 0), programme(now - 2 * hour), now))
+        assertEquals("Catch-up: available, 3 days", Catchup.describe(channel(days = 3)))
+        assertTrue(Catchup.describe(channel(archive = false)).contains("does not offer"))
     }
 
     @Test fun theProgrammeOnNowCanBeWatchedFromStartButAFutureOneCannot() {

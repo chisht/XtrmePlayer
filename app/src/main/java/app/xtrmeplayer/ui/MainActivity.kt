@@ -413,6 +413,7 @@ class MainActivity : AppCompatActivity() {
         Option(if (mini.active && mini.channel?.id == channel.id) "Watch full screen" else "Watch") { onChannelClick(channel) },
         Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") { toggleFavourite(channel) },
         Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
+        Option(Catchup.describe(channel)) { Toast.makeText(this, Catchup.describe(channel), Toast.LENGTH_LONG).show() },
         Option("Show in guide") { startActivity(GuideActivity.intent(this, categoryId, channel.id)) },
         Option("Hide channel") {
             prefs.hiddenChannels = prefs.hiddenChannels + channel.id
