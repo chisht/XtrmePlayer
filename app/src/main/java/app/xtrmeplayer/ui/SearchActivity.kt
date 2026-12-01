@@ -52,6 +52,7 @@ class SearchActivity : AppCompatActivity() {
         binding.results.layoutManager = LinearLayoutManager(this)
         binding.results.adapter = adapter
         binding.close.setOnClickListener { finish() }
+        onBackPressedDispatcher.addCallback(this, closeSection)
         for (pill in listOf(binding.searchAll, binding.searchGuide)) pill.scaleOnFocus(1.06f)
         binding.close.scaleOnFocus(1.05f)
         binding.searchAll.setOnClickListener { setMode(false) }
@@ -92,7 +93,15 @@ class SearchActivity : AppCompatActivity() {
 
     private fun schedule() {
         job?.cancel()
+        // Say so at once, not after the short pause that waits for typing to settle.
+        val typed = binding.query.text.toString().trim()
+        if (typed.length >= 2) showSearching(typed)
         job = lifecycleScope.launch { delay(350); search() }
+    }
+
+    private fun showSearching(q: String) {
+        binding.searchProgress.visibility = android.view.View.VISIBLE
+        binding.searchStatus.text = "Searching for \"$q\"\u2026"
     }
 
     private fun remember() { prefs.addSearch(kind, binding.query.text.toString()) }
@@ -101,15 +110,49 @@ class SearchActivity : AppCompatActivity() {
         val q = binding.query.text.toString().trim()
         if (q.length < 2) { showHistory(); return }
         job?.cancel()
+        showSearching(q)
         job = lifecycleScope.launch {
-            val rows = withContext(Dispatchers.IO) { if (guideMode) searchGuide(q) else searchLibrary(q) }
-            adapter.rows = rows
-            val count = rows.count { it is Row.Item }
+            val count: Int
+            if (guideMode) {
+                guideSections = withContext(Dispatchers.IO) { searchGuide(q) }
+                openSection = null
+                renderGuide()
+                count = guideSections.sumOf { it.second.size }
+            } else {
+                val rows = withContext(Dispatchers.IO) { searchLibrary(q) }
+                closeSection.isEnabled = false
+                adapter.rows = rows
+                count = rows.count { it is Row.Item }
+            }
+            binding.searchProgress.visibility = android.view.View.INVISIBLE
             binding.searchStatus.text = if (count == 0) "Nothing found for \"$q\"" + (if (guideMode) guideRange() else "") else "$count results"
         }
     }
 
+    // Guide search shows a small menu first (Catch-up, On now, Future, with counts); choosing one opens its list.
+    private var guideSections: List<Pair<String, List<Row.Item>>> = emptyList()
+    private var openSection: Int? = null
+    private val closeSection = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { openSection = null; renderGuide(); focusFirstResult() }
+    }
+
+    private fun renderGuide() {
+        val open = openSection
+        closeSection.isEnabled = open != null
+        adapter.rows = if (open == null) {
+            guideSections.mapIndexed { index, (title, items) ->
+                Row.Item("$title (${items.size})", "Select to see the list") { openSection = index; renderGuide(); focusFirstResult() }
+            }
+        } else listOf<Row>(Row.Header("${guideSections[open].first} (${guideSections[open].second.size})  \u00B7  Back returns to the menu")) + guideSections[open].second
+    }
+
+    private fun focusFirstResult() {
+        binding.results.post { binding.results.findViewHolderForAdapterPosition(if (openSection == null) 0 else 1)?.itemView?.requestFocus() }
+    }
+
     private fun showHistory() {
+        closeSection.isEnabled = false
+        binding.searchProgress.visibility = android.view.View.INVISIBLE
         val terms = prefs.searches(kind)
         val rows = mutableListOf<Row>()
         if (terms.isNotEmpty()) {
@@ -161,7 +204,7 @@ class SearchActivity : AppCompatActivity() {
         return rows
     }
 
-    private fun searchGuide(q: String): List<Row> {
+    private fun searchGuide(q: String): List<Pair<String, List<Row.Item>>> {
         val hide = prefs.hideAdult
         val idx = index ?: SearchIndex(db, db.channels(hideAdult = hide)).also { index = it }
         val now = System.currentTimeMillis()
@@ -189,12 +232,12 @@ class SearchActivity : AppCompatActivity() {
                 }
             }
         }
-        val rows = mutableListOf<Row>()
-        if (onNow.isNotEmpty()) { rows += Row.Header("On now (${onNow.size})"); rows += onNow }
-        if (upcoming.isNotEmpty()) { rows += Row.Header("Coming up (${upcoming.size})"); rows += upcoming }
-        // Newest first: the one that aired last is the one most people want.
-        if (replays.isNotEmpty()) { rows += Row.Header("Catch-up (${replays.size})"); rows += replays.asReversed() }
-        return rows
+        // Catch-up first (newest first: the one that aired last is the one most people want), then what is on now, then later.
+        return buildList {
+            if (replays.isNotEmpty()) add("Catch-up" to replays.asReversed())
+            if (onNow.isNotEmpty()) add("On now" to onNow.toList())
+            if (upcoming.isNotEmpty()) add("Future" to upcoming.toList())
+        }
     }
 
     private fun whenText(start: Long, now: Long): String {
