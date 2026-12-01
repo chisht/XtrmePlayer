@@ -56,6 +56,10 @@ class PlayerActivity : AppCompatActivity() {
     private val saveTick = object : Runnable {
         override fun run() { saveWatch(); binding.playerView.postDelayed(this, 15_000) }
     }
+    // Trakt: tell it what is being watched (only when an account is linked).
+    private var traktRef: app.xtrmeplayer.data.MediaRef? = null
+    private var traktStarted = false
+    private val trakt by lazy { app.xtrmeplayer.data.TraktClient(app.xtrmeplayer.data.TraktStore(this)) }
     private val retryPlayback = Runnable { player?.let { it.prepare(); it.playWhenReady = true } }
     private val numberEntry by lazy {
         NumberEntry.onMainThread(
@@ -103,6 +107,15 @@ class PlayerActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) { db.mediaItem("movies", id) }?.let { watchKey = "movie:${it.id}"; title = it.name; client.movieUrl(it.id, it.extension) }
             }
             watchTitle = title
+            if (app.xtrmeplayer.data.TraktStore(this).load().linked) {
+                val show = intent.getStringExtra(EXTRA_SHOW).orEmpty()
+                traktRef = when {
+                    show.isNotBlank() -> app.xtrmeplayer.data.MediaRef(false, app.xtrmeplayer.data.TraktTitle.clean(show).first,
+                        season = intent.getIntExtra(EXTRA_SEASON, 0), episode = intent.getIntExtra(EXTRA_EPISODE_NUMBER, 0))
+                    intent.hasExtra(EXTRA_MOVIE) -> app.xtrmeplayer.data.TraktTitle.clean(title).let { (name, year) -> app.xtrmeplayer.data.MediaRef(true, name, year) }
+                    else -> null
+                }
+            }
             // Pick up where it stopped.
             val saved = watchKey?.let { key -> withContext(Dispatchers.IO) { db.watch(key) } }
             startPositionMs = WatchProgress.resumePoint(saved)
@@ -138,7 +151,11 @@ class PlayerActivity : AppCompatActivity() {
                     override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) retries = 0
-                        if (state == Player.STATE_ENDED) saveWatch()
+                        if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
+                        if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
+                    }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                        if (traktStarted) scrobble(if (playWhenReady) "start" else "pause")
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         // Live streams drop now and then; try again a few times before bothering the user.
@@ -258,6 +275,31 @@ class PlayerActivity : AppCompatActivity() {
         if (!live && watchKey != null) binding.playerView.postDelayed(saveTick, 15_000)
     }
 
+    /** One scrobble event (start, pause or stop) with how far along it is. Failures are ignored: Trakt is a nicety. */
+    private fun scrobble(action: String) {
+        val ref = traktRef ?: return
+        val p = player ?: return
+        val duration = p.duration.takeIf { it > 0 } ?: return
+        val progress = p.currentPosition * 100.0 / duration
+        lifecycleScope.launch(Dispatchers.IO) { try { trakt.scrobble(action, ref, progress) } catch (_: Exception) { } }
+    }
+
+    /** Leaving or finishing: a final stop, and past 80% the cache gets the tick straight away. */
+    private fun finishTrakt() {
+        val ref = traktRef ?: return
+        if (!traktStarted) return
+        scrobble("stop")
+        traktStarted = false
+        val p = player ?: return
+        val duration = p.duration.takeIf { it > 0 } ?: return
+        if (p.currentPosition * 100.0 / duration >= 80) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val cache = app.xtrmeplayer.data.TraktCache(this@PlayerActivity)
+                cache.save(cache.load().also { it.mark(ref) })
+            }
+        }
+    }
+
     /** Remembers how far the movie or episode has played, so it resumes there and shows as watched when finished. */
     private fun saveWatch() {
         val key = watchKey ?: return
@@ -327,6 +369,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         saveWatch()
+        finishTrakt()
         binding.playerView.removeCallbacks(saveTick)
         binding.playerView.removeCallbacks(retryPlayback)
         binding.playerView.player = null
@@ -345,13 +388,19 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_WATCH_KEY = "watch_key"
         const val EXTRA_SERIES_ID = "series_id"
+        const val EXTRA_SHOW = "show"
+        const val EXTRA_SEASON = "season"
+        const val EXTRA_EPISODE_NUMBER = "episode_number"
         fun channelIntent(context: Context, id: String, categoryId: String = "*", favouritesOnly: Boolean = false) =
             Intent(context, PlayerActivity::class.java)
                 .putExtra(EXTRA_CHANNEL, id).putExtra(EXTRA_CATEGORY, categoryId).putExtra(EXTRA_FAVOURITES, favouritesOnly)
         fun mediaIntent(context: Context, id: String) = Intent(context, PlayerActivity::class.java).putExtra(EXTRA_MOVIE, id)
-        fun episodeIntent(context: Context, url: String, title: String, watchKey: String? = null, seriesId: String = "") =
-            Intent(context, PlayerActivity::class.java)
-                .putExtra(EXTRA_EPISODE_URL, url).putExtra(EXTRA_TITLE, title)
-                .putExtra(EXTRA_WATCH_KEY, watchKey).putExtra(EXTRA_SERIES_ID, seriesId)
+        fun episodeIntent(
+            context: Context, url: String, title: String, watchKey: String? = null, seriesId: String = "",
+            show: String = "", season: Int = 0, number: Int = 0,
+        ) = Intent(context, PlayerActivity::class.java)
+            .putExtra(EXTRA_EPISODE_URL, url).putExtra(EXTRA_TITLE, title)
+            .putExtra(EXTRA_WATCH_KEY, watchKey).putExtra(EXTRA_SERIES_ID, seriesId)
+            .putExtra(EXTRA_SHOW, show).putExtra(EXTRA_SEASON, season).putExtra(EXTRA_EPISODE_NUMBER, number)
     }
 }
