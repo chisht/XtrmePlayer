@@ -43,4 +43,15 @@ object PlayerFactory {
     }
 
     fun liveItem(url: String): MediaItem = MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build()
+
+    /**
+     * A stream handed to another screen keeps its video size, so the new picture frame is never told it and the
+     * picture fills the frame instead of fitting it (looks zoomed). Tell it again.
+     */
+    fun refit(view: androidx.media3.ui.PlayerView, exo: ExoPlayer) {
+        val size = exo.videoSize
+        if (size.width <= 0 || size.height <= 0) return
+        val frame = view.findViewById<androidx.media3.ui.AspectRatioFrameLayout>(androidx.media3.ui.R.id.exo_content_frame) ?: return
+        frame.setAspectRatio(size.width * size.pixelWidthHeightRatio / size.height)
+    }
 }
