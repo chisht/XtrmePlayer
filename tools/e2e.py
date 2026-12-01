@@ -215,7 +215,12 @@ def run():
     # ---------------------------------------------------------------- adult hiding (the add-on's rules)
     check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
     check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in seen)
-    check("adult group is not listed", not any("ADULTS" in t for t in seen))
+    # The group list is not a permanent column in Live TV any more: the Live TV tab shows it in place of the channel list.
+    tap(find(root, "tabLive"))
+    time.sleep(1.5)
+    groups = texts(dump())
+    check("the Live TV tab shows the group list", "Sports" in groups and "News" in groups, "; ".join(groups)[:300])
+    check("adult group is not listed", not any("ADULTS" in t for t in groups))
 
     # ---------------------------------------------------------------- guide status and now/next
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
@@ -227,6 +232,8 @@ def run():
     screenshot("home-sports-fallback")
 
     # ---------------------------------------------------------------- zapping stays in the group
+    tap(find(dump(), "tabLive"))  # groups are hidden again after choosing one
+    time.sleep(1.5)
     tap(find(dump(), "title", text="News"))
     time.sleep(2)
     root = dump()
@@ -443,7 +450,9 @@ def run():
     time.sleep(1)
     screenshot("settings-toggled")
     tap(reveal("close"))
-    # The News group is still selected from the zapping test, so open the adult group that should now be listed.
+    # The News group is still selected from the zapping test, so open the group list and look for the adult group that should now be listed.
+    tap(find(dump(), "tabLive"))
+    time.sleep(1.5)
     root, _ = wait_for("adult group listed", lambda r: find(r, "title", contains="ADULTS"), 30)
     check("turning the setting off lists the adult group again", root is not None, "; ".join(texts())[:300])
     if root is not None:

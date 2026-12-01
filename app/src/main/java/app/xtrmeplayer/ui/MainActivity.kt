@@ -58,6 +58,10 @@ class MainActivity : AppCompatActivity() {
     private var shownThisSync = false
     private var currentTab = 0
     private var startupPending = false
+    // In Live TV the group list is not a permanent column: Left shows it in place of the channel list, and Right, OK or Back bring the channels back.
+    private var groupsShown = false
+    private var focusItemsWhenLoaded = false
+    private val closeGroupsOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { showChannels() } }
     private val numberEntry by lazy {
         NumberEntry.onMainThread(
             onShow = { binding.liveTitle.text = "Channel $it"; binding.liveSub.text = "Type the number, then wait" },
@@ -77,7 +81,20 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        categoryAdapter = CategoryAdapter({ selectCategory(it.id) }, ::groupOptions)
+        categoryAdapter = CategoryAdapter({
+            selectCategory(it.id)
+            if (mode == "live") { focusItemsWhenLoaded = true; showChannels(false) }
+        }, ::groupOptions)
+        onBackPressedDispatcher.addCallback(this, closeGroupsOnBack)
+        // The picture beside the list is 16:9 and as big as the room allows.
+        binding.livePanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val width = binding.miniFrame.width
+            if (width > 0 && binding.livePanel.height > 0) {
+                val height = minOf(width * 9 / 16, (binding.livePanel.height * 0.6).toInt())
+                val params = binding.miniFrame.layoutParams
+                if (params.height != height) { params.height = height; binding.miniFrame.layoutParams = params }
+            }
+        }
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
         startupPending = savedInstanceState == null && prefs.resumeLast
         if (savedInstanceState == null) syncTraktInBackground()
@@ -99,7 +116,11 @@ class MainActivity : AppCompatActivity() {
             pill.setOnClickListener {
                 when (index) {
                     1 -> openGuide()
-                    else -> { currentTab = index; markTab(); selectMode(if (index == 0) "live" else if (index == 2) "movies" else "series") }
+                    else -> {
+                        // Live TV tab while already in Live TV: show or hide the group list.
+                        if (index == 0 && mode == "live") { if (groupsShown) showChannels() else showGroups() }
+                        else { currentTab = index; markTab(); selectMode(if (index == 0) "live" else if (index == 2) "movies" else "series") }
+                    }
                 }
             }
         }
@@ -184,8 +205,15 @@ class MainActivity : AppCompatActivity() {
         loadData()
     }
 
+    /** With no group column in Live TV, the tab says which group is showing. */
+    private fun updateTabLabel() {
+        val name = categories.firstOrNull { it.id == categoryId }?.name?.take(24)
+        binding.tabLive.text = if (mode == "live" && !name.isNullOrBlank()) "${getString(R.string.live_tv)}  \u00B7  $name" else getString(R.string.live_tv)
+    }
+
     private fun selectCategory(value: String) {
         categoryId = value; lastItemPos = -1
+        updateTabLabel()
         // Don't leave the previous group's list on screen while the new one loads: it looked like "all channels again".
         // submitList(null) clears at once. An empty list would be diffed against the old one in the background,
         // and diffing thousands of rows into a different group takes seconds on a TV, so the old list stayed up.
@@ -214,6 +242,7 @@ class MainActivity : AppCompatActivity() {
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
+            updateTabLabel()
             val (guide, syncError, warnings) = withContext(Dispatchers.IO) { Triple(db.meta("epg_status"), db.meta("sync_error"), db.meta("sync_warnings")) }
             if (!syncRunning) {
                 val problem = syncError.isNotBlank()
@@ -242,7 +271,9 @@ class MainActivity : AppCompatActivity() {
                 setLivePanel(true)
                 binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                 binding.items.adapter = channelAdapter
-                channelAdapter.submitList(channels)
+                channelAdapter.submitList(channels) {
+                    if (focusItemsWhenLoaded) { focusItemsWhenLoaded = false; restoreItemFocus() }
+                }
                 updateEmptyState(channels.isEmpty())
                 noteIfSlow(started)
                 // First list of a fresh start: tune the last non-adult channel watched.
@@ -353,6 +384,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setLivePanel(live: Boolean) {
         binding.livePanel.visibility = if (live) View.VISIBLE else View.GONE
+        applyListLayout()
         val end = if (live) 12 else 40
         binding.items.setPadding(binding.items.paddingLeft, binding.items.paddingTop, (end * resources.displayMetrics.density).toInt(), binding.items.paddingBottom)
         if (!live) { previewJob?.cancel(); mini.forget() }
@@ -363,6 +395,12 @@ class MainActivity : AppCompatActivity() {
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val digit = NumberEntry.digitOf(event.keyCode)
             if (digit >= 0) { numberEntry.digit(digit); return true }
+        }
+        if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
+            val focus = currentFocus
+            // Left from the channel list shows the groups; Right from the group list goes back to the channels.
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && !groupsShown && focus != null && isInside(focus, binding.items)) { showGroups(); return true }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && groupsShown && focus != null && isInside(focus, binding.categories)) { showChannels(); return true }
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
@@ -402,7 +440,7 @@ class MainActivity : AppCompatActivity() {
                 val channel = if (mode == "live") visibleChannels.getOrNull(lastItemPos) ?: shownChannel else null
                 channel?.let { toggleFavourite(it); true } ?: false
             }
-            KeyAction.GROUP_LIST -> { focusGroups(); true }
+            KeyAction.GROUP_LIST -> { showGroups(); true }
             KeyAction.NEXT_GROUP -> { changeGroup(1); true }
             KeyAction.PREVIOUS_GROUP -> { changeGroup(-1); true }
             KeyAction.RECALL -> if (mode == "live") { recallChannel(); true } else false
@@ -414,6 +452,58 @@ class MainActivity : AppCompatActivity() {
             KeyAction.OPEN_GUIDE -> { openGuide(); true }
             else -> false
         }
+    }
+
+    private fun isInside(view: View, ancestor: View): Boolean {
+        var v: View? = view
+        while (v != null) { if (v === ancestor) return true; v = v.parent as? View }
+        return false
+    }
+
+    /** Live TV: swap the channel list for the group list (the picture and schedule stay, and get the room the column used to take). */
+    private fun showGroups() {
+        if (mode != "live") { focusGroups(); return }
+        groupsShown = true
+        applyListLayout()
+        focusGroups()
+    }
+
+    private fun showChannels(focus: Boolean = true) {
+        if (!groupsShown) return
+        groupsShown = false
+        applyListLayout()
+        if (focus) restoreItemFocus()
+    }
+
+    private fun restoreItemFocus() {
+        val last = ((binding.items.adapter?.itemCount ?: 1) - 1).coerceAtLeast(0)
+        val position = lastItemPos.coerceIn(0, last)
+        binding.items.scrollToPosition(position)
+        binding.items.post { binding.items.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() }
+    }
+
+    /** Live TV has no permanent group column and gives the picture more room. Movies and Series keep the group column beside the list. */
+    private fun applyListLayout() {
+        val live = mode == "live"
+        val groups = binding.categories.layoutParams as android.widget.LinearLayout.LayoutParams
+        val items = binding.itemsFrame.layoutParams as android.widget.LinearLayout.LayoutParams
+        val panel = binding.livePanel.layoutParams as android.widget.LinearLayout.LayoutParams
+        if (live) {
+            groups.width = 0; groups.weight = 1f
+            items.weight = 1f
+            panel.weight = 1.35f
+            binding.categories.visibility = if (groupsShown) View.VISIBLE else View.GONE
+            binding.itemsFrame.visibility = if (groupsShown) View.GONE else View.VISIBLE
+        } else {
+            groupsShown = false
+            groups.width = (280 * resources.displayMetrics.density).toInt(); groups.weight = 0f
+            binding.categories.visibility = View.VISIBLE
+            binding.itemsFrame.visibility = View.VISIBLE
+        }
+        binding.categories.layoutParams = groups
+        binding.itemsFrame.layoutParams = items
+        binding.livePanel.layoutParams = panel
+        closeGroupsOnBack.isEnabled = live && groupsShown
     }
 
     private fun focusGroups() {
