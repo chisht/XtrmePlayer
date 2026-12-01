@@ -9,6 +9,8 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -85,6 +87,7 @@ class PlayerActivity : AppCompatActivity() {
         postponeEnterTransition()
         binding.root.postDelayed({ startPostponedEnterTransition() }, 600)
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
+        watchStreams()
     }
 
     private suspend fun loadSource(restored: Boolean) {
@@ -273,6 +276,20 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Resolution, codecs, bitrate and dropped frames, on the live info bar and the movie control bar. */
+    /** "Streams 1 of 2", shown only when the connection test has passed; refreshed about once a minute while this screen is open. */
+    private var streamsText = ""
+    private fun watchStreams() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    streamsText = withContext(Dispatchers.IO) { app.xtrmeplayer.data.ConnectionGate.streams(this@PlayerActivity) }.orEmpty()
+                    refreshStreamInfo()
+                    delay(60_000)
+                }
+            }
+        }
+    }
+
     private fun refreshStreamInfo() {
         val exo = player ?: return
         val video = exo.videoFormat
@@ -283,8 +300,9 @@ class PlayerActivity : AppCompatActivity() {
             video?.let { if (it.averageBitrate > 0) it.averageBitrate else it.bitrate } ?: -1,
             audio?.sampleMimeType, audio?.channelCount ?: -1, exo.videoDecoderCounters?.droppedBufferCount ?: 0,
         )
-        binding.streamInfo.text = text
-        binding.playerView.findViewById<android.widget.TextView>(R.id.barInfo)?.text = text
+        val shown = if (streamsText.isBlank()) text else "$text  \u00B7  $streamsText"
+        binding.streamInfo.text = shown
+        binding.playerView.findViewById<android.widget.TextView>(R.id.barInfo)?.text = shown
     }
 
     private fun showOverlay() {
