@@ -61,13 +61,9 @@ class MainActivity : AppCompatActivity() {
     // In Live TV the group list is not a permanent column: Left shows it in place of the channel list, and Right, OK or Back bring the channels back.
     private var groupsShown = false
     private var focusItemsWhenLoaded = false
+    // Back goes to the main menu (this screen finishes; the menu is below it). The group list's own callback is added after this one, so it wins.
     private val backToMenu = object : androidx.activity.OnBackPressedCallback(true) {
-        override fun handleOnBackPressed() {
-            val focus = currentFocus
-            val onMenu = focus != null && (isInside(focus, binding.nav) || focus.id == R.id.settings)
-            if (onMenu) { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
-            else pills[currentTab].requestFocus()
-        }
+        override fun handleOnBackPressed() { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
     }
     private val closeGroupsOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { showChannels() } }
     private val numberEntry by lazy {
@@ -121,21 +117,12 @@ class MainActivity : AppCompatActivity() {
                 if (!groupsShown) restoreItemFocus() // the cursor follows the channel that is playing
             }
         }
+        when (intent.getStringExtra(EXTRA_SECTION)) {
+            "movies" -> { mode = "movies"; currentTab = 2 }
+            "series" -> { mode = "series"; currentTab = 3 }
+        }
         startupPending = savedInstanceState == null && prefs.resumeLast
         if (savedInstanceState == null) syncTraktInBackground()
-        guardFocus()
-        // The picture is 16:9 and centred in its column. A fixed height made it a wide, short strip.
-        binding.livePanel.addOnLayoutChangeListener { panel, _, _, _, _, _, _, _, _ ->
-            val room = panel.width - panel.paddingLeft - panel.paddingRight
-            if (room <= 0) return@addOnLayoutChangeListener
-            val width = minOf(room, (panel.height * 0.45f * 16f / 9f).toInt())
-            val frame = binding.miniFrame.layoutParams as android.widget.LinearLayout.LayoutParams
-            val height = width * 9 / 16
-            if (frame.width != width || frame.height != height) {
-                frame.width = width; frame.height = height
-                binding.miniFrame.post { binding.miniFrame.layoutParams = frame }
-            }
-        }
         scheduleAdapter = ProgrammeAdapter(::onProgrammeClick, ::scheduleOptions)
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
         binding.liveSchedule.adapter = scheduleAdapter
@@ -161,6 +148,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.settings.scaleOnFocus(1.06f)
+        binding.nav.visibility = View.GONE
+        binding.settings.visibility = View.GONE
         markTab()
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
             val info = infos?.firstOrNull() ?: return@observe
@@ -440,8 +429,8 @@ class MainActivity : AppCompatActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus
             // Further left than the group list is the tab menu; further right than the schedule are Search, Refresh and Settings.
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && isInside(focus, binding.categories)) { pills[currentTab].requestFocus(); return true }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) { binding.settings.requestFocus(); return true }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && isInside(focus, binding.categories)) return true // nothing further left; Back goes to the main menu
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) return true // nothing further right
         }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus
@@ -504,7 +493,7 @@ class MainActivity : AppCompatActivity() {
             }
             KeyAction.OPEN_SEARCH -> { startActivity(SearchActivity.intent(this)); true }
             KeyAction.OPEN_GUIDE -> { openGuide(); true }
-            KeyAction.FOCUS_MENU -> { pills[currentTab].requestFocus(); true }
+            KeyAction.FOCUS_MENU -> { HubActivity.open(this); true }
             else -> false
         }
     }
@@ -665,5 +654,10 @@ class MainActivity : AppCompatActivity() {
     private fun openMedia(item: MediaItem) {
         if (mode == "series") startActivity(SeriesActivity.intent(this, item.id, item.name))
         else startActivity(PlayerActivity.mediaIntent(this, item.id))
+    }
+
+    companion object {
+        const val EXTRA_SECTION = "section"
+        fun intent(context: android.content.Context, section: String) = Intent(context, MainActivity::class.java).putExtra(EXTRA_SECTION, section)
     }
 }

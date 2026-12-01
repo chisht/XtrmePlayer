@@ -81,6 +81,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("last_group", "")!!
         set(value) { prefs.edit().putString("last_group", value).apply() }
 
+    /** Where the app opens: "menu" (the main menu), "live" (Live TV) or "last" (the section used last). */
+    var startIn: String
+        get() = prefs.getString("start_in", "menu")!!
+        set(value) { prefs.edit().putString("start_in", value).apply() }
+
+    /** The section opened last from the main menu: "live", "guide", "movies" or "series". */
+    var lastSection: String
+        get() = prefs.getString("last_section", "live")!!
+        set(value) { prefs.edit().putString("last_section", value).apply() }
+
     /** Open Live TV on the last channel watched. */
     var resumeLast: Boolean
         get() = prefs.getBoolean("resume_last", true)

@@ -73,6 +73,11 @@ class SettingsActivity : AppCompatActivity() {
             store.clear()
             startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
+        showStartIn(prefs)
+        binding.startIn.setOnClickListener {
+            prefs.startIn = when (prefs.startIn) { "menu" -> "live"; "live" -> "last"; else -> "menu" }
+            showStartIn(prefs)
+        }
         binding.connTest.setOnClickListener { runConnectionTest() }
         refreshAdaptSwitch()
         binding.adaptSwitch.setOnCheckedChangeListener { _, checked -> prefs.adaptToLimit = checked }
@@ -247,6 +252,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun showHidden(prefs: AppPrefs) {
         val count = prefs.hiddenChannels.size + prefs.hiddenGroups.size
         binding.unhide.text = if (count == 0) "Manage groups" else "Manage groups ($count hidden)"
+    }
+
+    private fun showStartIn(prefs: AppPrefs) {
+        binding.startIn.text = "Open the app on: " + when (prefs.startIn) { "live" -> "Live TV"; "last" -> "the last section used"; else -> "the main menu" }
     }
 
     private fun showReport() {

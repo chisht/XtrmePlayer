@@ -54,7 +54,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun openMain() {
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(Intent(this, HubActivity::class.java).putExtra(HubActivity.EXTRA_FIRST_START, true))
         finish()
     }
 }

@@ -127,6 +127,36 @@ def key(code):
     shell("input", "keyevent", str(code))
 
 
+def to_hub():
+    """Press Back until the main menu shows (Back from every section returns to it)."""
+    for _ in range(8):
+        r = dump()
+        if find(r, "hubLive") is not None:
+            return r
+        key(4)
+        time.sleep(1.2)
+    raise Abort("could not get back to the main menu")
+
+
+def open_section(tile):
+    tap(find(to_hub(), tile))
+    time.sleep(1.5)
+
+
+def show_groups():
+    """Live TV: Left from the channel list shows the group list in its place."""
+    key(184)  # the green key (KEYCODE_PROG_GREEN) opens the group list wherever the cursor is
+    time.sleep(1.0)
+    for _ in range(5):
+        if find(dump(), "title", text="Sports") is not None:
+            return
+        key(21)
+        time.sleep(0.8)
+        if find(dump(), "title", text="Sports") is None:
+            key(20)  # nothing had focus yet: this gives the list focus, then Left again
+            time.sleep(0.5)
+
+
 def wait_for(description, predicate, timeout=60, interval=1.5):
     end = time.time() + timeout
     last = None
@@ -204,8 +234,19 @@ def run():
     screenshot("setup-filled")
     tap(reveal("connect", text="Save & connect"))
 
+    root, _ = wait_for("main menu", lambda r: find(r, "hubLive"), 120)
+    check("login succeeds and the main menu opens", root is not None, "; ".join(texts())[:300])
+    def tile_width(n):
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        return r - l
+    tiles = ["hubLive", "hubGuide", "hubMovies", "hubSeries", "hubSearch", "hubRefresh", "hubSettings"]
+    check("the main menu shows every section and fits on screen",
+          root is not None and all(find(root, t) is not None and tile_width(find(root, t)) > 100 for t in tiles),
+          "; ".join(t for t in tiles if root is None or find(root, t) is None))
+    screenshot("main-menu")
+    open_section("hubLive")
     root, _ = wait_for("home with channels", lambda r: find(r, "title", text="News One"), 120)
-    check("login succeeds and the channel list loads", root is not None, "; ".join(texts())[:300])
+    check("Live TV opens with the channel list", root is not None, "; ".join(texts())[:300])
     time.sleep(3)  # let the guide import and the status line settle
     root = dump()
     screenshot("home")
@@ -215,8 +256,7 @@ def run():
     # ---------------------------------------------------------------- adult hiding (the add-on's rules)
     check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
     # The group list is not a permanent column in Live TV any more: the Live TV tab shows it in place of the channel list.
-    tap(find(root, "tabLive"))
-    time.sleep(1.5)
+    show_groups()
     groups = texts(dump())
     check("the Live TV tab shows the group list", "Sports" in groups and "News" in groups, "; ".join(groups)[:300])
     check("adult group is not listed", not any("ADULTS" in t for t in groups))
@@ -226,7 +266,7 @@ def run():
     # ---------------------------------------------------------------- fast keys in the channel list
     # Reported on a real TV: fast Up/Down in Live TV sometimes jumped the cursor to a tab or to Search/Refresh/Settings.
     # Give the list focus, then fire bursts of key presses and check the cursor is still on a channel row every time.
-    chrome = {"tabLive", "tabGuide", "tabMovies", "tabSeries", "search", "refresh", "settings"}
+    chrome = {"hubLive", "hubGuide", "hubMovies", "hubSeries", "hubSearch", "hubRefresh", "hubSettings"}
 
     def focused_row(r):
         for n in nodes(r):
@@ -253,8 +293,7 @@ def run():
     check("fast Up/Down keeps the cursor in the channel list (never jumps to a tab or Search)", not lost, "; ".join(lost))
     screenshot("fast-keys")
     # Show the group list again, as the rest of the run expects.
-    tap(find(dump(), "tabLive"))
-    time.sleep(1.5)
+    show_groups()
 
     # ---------------------------------------------------------------- guide status and now/next
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
@@ -266,7 +305,7 @@ def run():
     screenshot("home-sports-fallback")
 
     # ---------------------------------------------------------------- zapping stays in the group
-    tap(find(dump(), "tabLive"))  # groups are hidden again after choosing one
+    show_groups()  # groups are hidden again after choosing one
     time.sleep(1.5)
     tap(find(dump(), "title", text="News"))
     time.sleep(2)
@@ -332,8 +371,7 @@ def run():
     time.sleep(1)
 
     # ---------------------------------------------------------------- guide screen (grid + mini player)
-    root, _ = wait_for("home again", lambda r: find(r, "tabGuide"), 15)
-    tap(find(root, "tabGuide"))
+    open_section("hubGuide")
     root, _ = wait_for("guide", lambda r: find(r, "guideTime", contains="News One") is not None and find(r, "guideTitle", contains="show") is not None, 25)
     check("guide opens on the first channel of the group with its current programme", root is not None, "; ".join(texts())[:300])
     screenshot("guide")
@@ -381,8 +419,7 @@ def run():
 
     # ---------------------------------------------------------------- movies and series
     # Reported on a real TV: movie groups were listed but opening one showed nothing, and there was no series.
-    root, _ = wait_for("home", lambda r: find(r, "tabMovies"), 15)
-    tap(find(root, "tabMovies"))
+    open_section("hubMovies")
     root, _ = wait_for("movie groups", lambda r: find(r, "title", text="Action"), 20)
     check("movie groups are listed", root is not None, "; ".join(texts())[:300])
     if root is not None:
@@ -393,21 +430,13 @@ def run():
         check("a film called 'Sexy Beast' is not treated as adult", "Sexy Beast (2000)" in shown)
         check("movies in an adult group stay hidden", "Blue film" not in shown)
         screenshot("movies")
-    nav = dump()
-    series_tab = find(nav, "tabSeries")
-    movies_tab = find(nav, "tabMovies")
-    def tab_width(n):
-        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
-        return r - l
-    check("every tab fits on screen (the Series tab was once squeezed out of the top bar)",
-          series_tab is not None and movies_tab is not None and tab_width(series_tab) > 100 and tab_width(movies_tab) > 100,
-          "series=%s movies=%s" % (series_tab.get("bounds") if series_tab is not None else None, movies_tab.get("bounds") if movies_tab is not None else None))
-    tap(series_tab)
+    key(4)  # Back from Movies returns to the main menu
+    root, _ = wait_for("main menu after Movies", lambda r: find(r, "hubLive"), 10)
+    check("Back from a section returns to the main menu", root is not None, "; ".join(texts())[:200])
+    open_section("hubSeries")
     root, _ = wait_for("series", lambda r: find(r, "title", text="Beach Show"), 20)
     check("series are listed", root is not None, "; ".join(texts())[:300])
     screenshot("series")
-    tap(find(dump(), "tabLive"))
-    time.sleep(2)
 
     # ---------------------------------------------------------------- search
     def clear_query():
@@ -415,8 +444,7 @@ def run():
         key(123)  # move to end
         shell("input", "keyevent", *(["67"] * 24))  # backspace
 
-    root, _ = wait_for("home", lambda r: find(r, "tabSearch"), 15)
-    tap(find(root, "tabSearch"))
+    open_section("hubSearch")
     root, _ = wait_for("search screen", lambda r: find(r, "query"), 15)
     check("search screen opens", root is not None)
     tap(find(root, "query"))
@@ -457,8 +485,7 @@ def run():
     time.sleep(1)
 
     # ---------------------------------------------------------------- settings: adult toggle
-    root, _ = wait_for("home", lambda r: find(r, "settings"), 15)
-    tap(find(root, "settings"))
+    open_section("hubSettings")
     root, _ = wait_for("settings", lambda r: find(r, "server"), 15)
     screenshot("settings")
     info = reveal("syncInfo")
@@ -485,8 +512,8 @@ def run():
     screenshot("settings-toggled")
     tap(reveal("close"))
     # The News group is still selected from the zapping test, so open the group list and look for the adult group that should now be listed.
-    tap(find(dump(), "tabLive"))
-    time.sleep(1.5)
+    open_section("hubLive")
+    show_groups()
     root, _ = wait_for("adult group listed", lambda r: find(r, "title", contains="ADULTS"), 30)
     check("turning the setting off lists the adult group again", root is not None, "; ".join(texts())[:300])
     if root is not None:
