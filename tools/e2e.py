@@ -549,6 +549,19 @@ def run():
         tap(find(root, None, contains="Provider 1"))
         root, _ = wait_for("back on Provider 1", lambda r: find(r, "hubProvider") is not None and "Provider 1" in find(r, "hubProvider").get("text", ""), 60)
         check("choosing Provider 1 switches back to it", root is not None, "; ".join(texts())[:200])
+    # ---------------------------------------------------------------- leaving the app asks first
+    def resumed():
+        out = shell("dumpsys", "activity", "activities", check=False)
+        return " | ".join(l.strip() for l in out.splitlines() if "ResumedActivity" in l)[:200]
+    to_hub()
+    key(4)
+    time.sleep(1.2)
+    now_resumed = resumed()
+    check("one Back on the main menu does not exit the app", PKG in now_resumed, now_resumed)
+    key(4)
+    time.sleep(2)
+    now_resumed = resumed()
+    check("a second Back on the main menu exits", PKG not in now_resumed, now_resumed)
     crashes = [l for l in shell("logcat", "-d", "-b", "crash", check=False).splitlines() if PKG in l]
     check("app did not crash", not crashes, "\n".join(crashes[:5]))
     with open(os.path.join(OUT, "logcat.txt"), "w") as f:
