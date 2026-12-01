@@ -35,5 +35,12 @@ class CatchupTest {
         assertEquals(60, Catchup.minutes(programme(now)))
         assertEquals(31, Catchup.minutes(programme(now, 30 * 60_000L + 1)))
         assertEquals(1, Catchup.minutes(programme(now, 0)))
+        assertEquals(65, Catchup.minutes(programme(now), Catchup.PAD_MINUTES))
+    }
+
+    @Test fun providerListingTimesAreNormalised() {
+        assertEquals("2026-12-01:21-30", Catchup.normaliseStart("2026-12-01 21:30:00"))
+        assertEquals("2026-12-01:21-30", Catchup.normaliseStart("2026-12-01:21-30"))
+        assertNull(Catchup.normaliseStart("tonight"))
     }
 }

@@ -113,7 +113,17 @@ class XtreamClientTest {
     }
 
     @Test fun timeshiftUrlHasMinutesStartTimeAndStream() {
-        val url = client.timeshiftUrl("42", 1_700_000_000_000L, 60, java.util.TimeZone.getTimeZone("UTC"))
-        assertTrue(url, url.endsWith("/timeshift/user%20name/p%40ss%2Fword/60/2023-11-14:22-13/42.ts"))
+        val url = client.timeshiftUrl("42", "2023-11-14:22-13", 65)
+        assertTrue(url, url.endsWith("/timeshift/user%20name/p%40ss%2Fword/65/2023-11-14:22-13/42.ts"))
+    }
+
+    @Test fun catchupStartComesFromTheProvidersOwnListing() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"epg_listings":[
+            {"title":"QQ==","start":"2023-11-14 21:00:00","start_timestamp":"1699995600"},
+            {"title":"Qg==","start":"2023-11-14 22:00:00","start_timestamp":"1699999200"}]}"""))
+        assertEquals("2023-11-14:22-00", client.catchupStart("42", 1_699_999_200_000L))
+        assertEquals("get_simple_data_table", server.takeRequest().requestUrl?.queryParameter("action"))
+        server.enqueue(MockResponse().setBody("""{"epg_listings":[]}"""))
+        assertEquals(null, client.catchupStart("42", 1_699_999_200_000L))
     }
 }

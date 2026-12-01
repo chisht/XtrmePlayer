@@ -93,10 +93,25 @@ class XtreamClient(
     }
 
     /** The provider's archive URL for one programme: /timeshift/user/pass/<minutes>/<YYYY-MM-DD:HH-MM>/<id>.ts */
-    fun timeshiftUrl(id: String, start: Long, minutes: Int, zone: java.util.TimeZone): String {
+    fun timeshiftUrl(id: String, startText: String, minutes: Int): String {
         val user = URLEncoder.encode(credentials.username, "UTF-8").replace("+", "%20")
         val pass = URLEncoder.encode(credentials.password, "UTF-8").replace("+", "%20")
-        return "${server.toString().trimEnd('/')}/timeshift/$user/$pass/$minutes/${app.xtrmeplayer.data.Catchup.startString(start, zone)}/$id.ts"
+        return "${server.toString().trimEnd('/')}/timeshift/$user/$pass/$minutes/$startText/$id.ts"
+    }
+
+    /**
+     * The provider's own start string for a programme (its server-local time), found in its archive listing by the
+     * programme's unix start. This is what the archive URL needs, and it avoids guessing the provider's time zone.
+     * Null when the listing is unavailable or does not have the programme.
+     */
+    suspend fun catchupStart(streamId: String, startMillis: Long): String? {
+        val root = try { request("get_simple_data_table", mapOf("stream_id" to streamId)) as? JsonObject } catch (_: Exception) { null } ?: return null
+        val wanted = (startMillis / 1000).toString()
+        for (entry in root["epg_listings"]?.asArray() ?: emptyList()) {
+            val item = entry as? JsonObject ?: continue
+            if (item.value("start_timestamp") == wanted) return app.xtrmeplayer.data.Catchup.normaliseStart(item.value("start"))
+        }
+        return null
     }
 
     /** The provider's own time zone (from the login reply), which its archive times are written in. */

@@ -82,6 +82,9 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
         this.loader = loader
     }
 
+    /** Whether a programme that already aired can be replayed from the provider's archive (drawn with a replay mark). */
+    var replayable: (Channel, Programme) -> Boolean = { _, _ -> false }
+
     /** The channel to put the cursor on when the next list arrives (from "Show in guide"). */
     var pendingSelect: String? = null
     private var longPressed = false
@@ -262,8 +265,10 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
                     val x0 = channelColumn + (p.start - timeStart) / 60_000f * pxPerMinute
                     val x1 = channelColumn + (p.stop - timeStart) / 60_000f * pxPerMinute
                     if (x1 <= channelColumn || x0 >= gridRight) continue
-                    drawBlock(canvas, x0, top, x1, bottom, p.title, current = p.start <= now && now < p.stop,
-                        selected = selectedRow && n == selIndex, muted = false)
+                    val past = p.stop <= now
+                    val replay = past && replayable(channel, p)
+                    drawBlock(canvas, x0, top, x1, bottom, if (replay) "\u21BA ${p.title}" else p.title, current = p.start <= now && now < p.stop,
+                        selected = selectedRow && n == selIndex, muted = past && !replay)
                 }
             }
             canvas.restore()
