@@ -131,7 +131,7 @@ class PlayerActivity : AppCompatActivity() {
             if (startPositionMs > 0) Toast.makeText(this, "Resuming from ${WatchProgress.clock(startPositionMs)}", Toast.LENGTH_SHORT).show()
             binding.playerView.findViewById<android.widget.TextView>(R.id.barTitle)?.text = title
             if (url == null) { finish(); return }
-            ensurePlayer()
+            ensurePlayer(vod = true)
             play(url, false)
             binding.playerView.post { startPostponedEnterTransition() }
         }
@@ -141,7 +141,7 @@ class PlayerActivity : AppCompatActivity() {
         super.onStart()
         // The player is released in onStop; rebuild and resume after Home / app switching.
         if (player == null && (channels.isNotEmpty() || currentUrl != null)) {
-            ensurePlayer()
+            ensurePlayer(vod = !currentLive)
             currentUrl?.let { play(it, currentLive) }
         }
     }
@@ -169,9 +169,11 @@ class PlayerActivity : AppCompatActivity() {
                 }
     }
 
-    private fun ensurePlayer(): ExoPlayer {
+    /** [vod] is a movie or episode: those use the buffering chosen in Settings. Live TV always uses the player's default. */
+    private fun ensurePlayer(vod: Boolean = false): ExoPlayer {
         player?.let { return it }
-        return PlayerFactory.build(applicationContext, client.credentials.userAgent).also { attach(it) }
+        val buffer = if (vod) AppPrefs(this).vodBuffer else app.xtrmeplayer.data.BufferMode.NORMAL
+        return PlayerFactory.build(applicationContext, client.credentials.userAgent, buffer).also { attach(it) }
     }
 
     /** Uses [exo] for the picture: a fresh player, or the stream the mini player handed over. */
@@ -298,7 +300,7 @@ class PlayerActivity : AppCompatActivity() {
         val item = MediaItem.Builder().setUri(url)
             .setMimeType(if (live) MimeTypes.VIDEO_MP2T else null)
             .build()
-        val exo = ensurePlayer()
+        val exo = ensurePlayer(vod = !live)
         if (!live && startPositionMs > 0) exo.setMediaItem(item, startPositionMs) else exo.setMediaItem(item)
         exo.prepare()
         exo.playWhenReady = true
