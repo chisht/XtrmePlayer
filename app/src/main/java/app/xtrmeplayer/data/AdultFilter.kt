@@ -76,6 +76,11 @@ class AppPrefs(context: Context) {
         lastChannelId = channel.id
     }
 
+    /** The group the last channel was played from, so the app opens in that group and not in All channels. */
+    var lastGroupId: String
+        get() = prefs.getString("last_group", "")!!
+        set(value) { prefs.edit().putString("last_group", value).apply() }
+
     /** Open Live TV on the last channel watched. */
     var resumeLast: Boolean
         get() = prefs.getBoolean("resume_last", true)

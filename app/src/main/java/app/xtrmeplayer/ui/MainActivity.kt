@@ -256,6 +256,8 @@ class MainActivity : AppCompatActivity() {
                 val hidden = prefs.hiddenGroups
                 addAll(loadedCategories.filterNot { prefs.groupKey(kind(), it.id) in hidden })
             }
+            // A fresh start opens in the group the last channel was played from, not in All channels.
+            if (startupPending && mode == "live" && prefs.lastGroupId.isNotBlank() && categories.any { it.id == prefs.lastGroupId }) categoryId = prefs.lastGroupId
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
@@ -294,9 +296,12 @@ class MainActivity : AppCompatActivity() {
                 updateEmptyState(channels.isEmpty())
                 noteIfSlow(started)
                 // First list of a fresh start: tune the last non-adult channel watched.
-                if (startupPending && channels.isNotEmpty() && categoryId == "*") {
+                if (startupPending && channels.isNotEmpty()) {
                     startupPending = false
-                    channels.firstOrNull { it.id == prefs.lastChannelId }?.takeIf { !it.adult }?.let(::tuneTo)
+                    // On its row when it is in this group; otherwise it still plays, just without a row to land on.
+                    val last = channels.firstOrNull { it.id == prefs.lastChannelId }
+                        ?: withContext(Dispatchers.IO) { db.channel(prefs.lastChannelId) }
+                    last?.takeIf { !it.adult }?.let(::tuneTo)
                 }
             } else {
                 setLivePanel(false)
@@ -322,7 +327,7 @@ class MainActivity : AppCompatActivity() {
             mini.handOff() // the stream keeps playing; the full-screen player takes it over
             startGrowing(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"), binding.miniFrame)
         } else {
-            mini.play(channel)
+            playMini(channel)
             showSchedule(channel)
         }
     }
@@ -351,7 +356,7 @@ class MainActivity : AppCompatActivity() {
         showSchedule(channel)
         previewJob?.cancel()
         if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
-            previewJob = lifecycleScope.launch { delay(prefs.previewDelaySeconds * 1000L); mini.play(channel) }
+            previewJob = lifecycleScope.launch { delay(prefs.previewDelaySeconds * 1000L); playMini(channel) }
         }
     }
 
@@ -432,10 +437,16 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    /** Starts a channel in the mini player and remembers the group it was chosen from, for the next start. */
+    private fun playMini(channel: Channel) {
+        prefs.lastGroupId = categoryId
+        mini.play(channel)
+    }
+
     /** Play a channel in the mini player and put the cursor on its row. */
     private fun tuneTo(channel: Channel) {
         val index = visibleChannels.indexOfFirst { it.id == channel.id }
-        mini.play(channel)
+        playMini(channel)
         showSchedule(channel)
         if (index >= 0) {
             lastItemPos = index
