@@ -44,7 +44,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         binding.groupButton.scaleOnFocus(1.05f)
         binding.close.scaleOnFocus(1.05f)
         binding.groupButton.setOnClickListener { openGroups() }
-        groupAdapter = CategoryAdapter { pickGroup(it) }
+        groupAdapter = CategoryAdapter(onClick = { pickGroup(it) })
         binding.groupList.layoutManager = LinearLayoutManager(this)
         binding.groupList.adapter = groupAdapter
         onBackPressedDispatcher.addCallback(this, closeOnBack)
