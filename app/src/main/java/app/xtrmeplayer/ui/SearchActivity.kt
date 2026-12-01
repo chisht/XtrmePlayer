@@ -63,8 +63,11 @@ class SearchActivity : AppCompatActivity() {
                 true
             } else false
         }
-        setMode(false)
-        binding.query.requestFocus()
+        val preset = intent.getStringExtra(EXTRA_QUERY)
+        setMode(intent.getBooleanExtra(EXTRA_GUIDE, false))
+        // Opened from a context menu: search straight away and land on the results, not the keyboard.
+        if (preset.isNullOrBlank()) binding.query.requestFocus()
+        else { binding.query.setText(preset); binding.results.requestFocus() }
     }
 
     private fun setMode(guide: Boolean) {
@@ -216,6 +219,9 @@ class SearchActivity : AppCompatActivity() {
     }
 
     companion object {
-        fun intent(context: Context) = Intent(context, SearchActivity::class.java)
+        private const val EXTRA_QUERY = "query"
+        private const val EXTRA_GUIDE = "guide"
+        fun intent(context: Context, query: String? = null, guide: Boolean = false) =
+            Intent(context, SearchActivity::class.java).putExtra(EXTRA_QUERY, query).putExtra(EXTRA_GUIDE, guide)
     }
 }

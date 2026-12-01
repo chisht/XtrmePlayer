@@ -319,14 +319,15 @@ def run():
     guide_luma = video_brightness(guide_shot, crop=mini_frame.get("bounds") if mini_frame is not None else None)
     check("OK on a programme plays its channel in the guide's mini player",
           "/live/u/p%40ss/102.ts" in provider_log() and guide_luma > 40, "mean luma %.1f, frame %s" % (guide_luma, mini_frame is not None))
-    # Left at the start of a row slides the group list in from the left.
-    for _ in range(12):
+    # Left at the start of a row no longer opens the group list (Left is kept for catch-up); the Group button does.
+    for _ in range(4):
         key(21)
         time.sleep(0.5)
-        if find(dump(), "title", text="Sports") is not None:
-            break
     root = dump()
-    check("pressing left at the start of the row opens the group list", find(root, "title", text="Sports") is not None, "; ".join(texts(root))[:200])
+    check("pressing left at the start of the row does not open the group list", find(root, "title", text="Sports") is None, "; ".join(texts(root))[:200])
+    tap(find(root, "groupButton"))
+    root, _ = wait_for("group list", lambda r: find(r, "title", text="Sports") is not None, 10)
+    check("the Group button opens the group list", root is not None, "; ".join(texts())[:200])
     screenshot("guide-groups")
     tap(find(root, "title", text="Sports"))
     root, _ = wait_for("sport two row", lambda r: find(r, "guideTitle", contains="Live now on 107") is not None, 25)

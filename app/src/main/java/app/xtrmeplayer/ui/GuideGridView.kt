@@ -25,8 +25,8 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
     interface Listener {
         fun onSelectionChanged(channel: Channel, programme: Programme?)
         fun onActivate(channel: Channel, programme: Programme?)
-        /** Left was pressed with nothing further left in the row: the place to bring in the group list. */
-        fun onLeftEdge()
+        /** OK was held, or Menu pressed, on this block. */
+        fun onOptions(channel: Channel, programme: Programme?)
     }
 
     private val density = resources.displayMetrics.density
@@ -82,6 +82,10 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
         this.loader = loader
     }
 
+    /** The channel to put the cursor on when the next list arrives (from "Show in guide"). */
+    var pendingSelect: String? = null
+    private var longPressed = false
+
     fun setChannels(list: List<Channel>) {
         channels = list
         programmes.clear()
@@ -92,8 +96,10 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
         timeStart = (now / slotMs) * slotMs - slotMs
         selRow = 0
         selIndex = -1
+        pendingSelect?.let { id -> selRow = channels.indexOfFirst { it.id == id }.coerceAtLeast(0); pendingSelect = null }
         selTime = now
         firstRow = 0
+        ensureVisible()
         loadVisibleRows()
         reselect()
         invalidate()
@@ -163,17 +169,43 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
             }
             KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { moveDown(visibleRows()); return true }
             KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { moveDown(-visibleRows()); return true }
+            // OK acts on release, so that holding it can open the context menu instead.
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                channels.getOrNull(selRow)?.let { listener?.onActivate(it, row(selRow).getOrNull(selIndex)) }
+                if (event.repeatCount == 0) { longPressed = false; event.startTracking() }
                 return true
             }
+            KeyEvent.KEYCODE_MENU -> return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            longPressed = true
+            channels.getOrNull(selRow)?.let { listener?.onOptions(it, row(selRow).getOrNull(selIndex)) }
+            return true
+        }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (!longPressed && !event.isCanceled) channels.getOrNull(selRow)?.let { listener?.onActivate(it, row(selRow).getOrNull(selIndex)) }
+                longPressed = false
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                channels.getOrNull(selRow)?.let { listener?.onOptions(it, row(selRow).getOrNull(selIndex)) }
+                return true
+            }
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     private fun moveAcross(step: Int) {
         val list = row(selRow)
-        if (step < 0 && (list.isEmpty() || selIndex <= 0)) { listener?.onLeftEdge(); return }
+        if (step < 0 && (list.isEmpty() || selIndex <= 0)) return // left is kept for catch-up (earlier programmes)
         if (list.isEmpty()) return
         val next = (selIndex + step).coerceIn(0, list.lastIndex)
         selIndex = next

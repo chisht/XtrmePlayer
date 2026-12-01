@@ -195,9 +195,13 @@ class PlayerActivity : AppCompatActivity() {
             android.util.Log.i("PlayerActivity", "key ${KeyEvent.keyCodeToString(event.keyCode)} repeat=${event.repeatCount} live=$currentLive position=$position of ${channels.size}")
         }
         if (!currentLive && event.action == KeyEvent.ACTION_DOWN) {
+            // While the on-screen controls are up, left/right move between their buttons (subtitles, audio, settings).
+            val dpadSeeks = !binding.playerView.isControllerFullyVisible
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { seek(1); return true }
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { seek(-1); return true }
+                KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { seek(1); return true }
+                KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { seek(-1); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (dpadSeeks) { seek(1); return true }
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (dpadSeeks) { seek(-1); return true }
             }
         }
         if (currentLive && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
