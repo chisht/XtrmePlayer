@@ -56,6 +56,26 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("conn_test_key", "")!!
         set(value) { prefs.edit().putString("conn_test_key", value).apply() }
 
+    /** The last two non-adult channels watched, for "start on the last channel" and 0 = recall. */
+    var lastChannelId: String
+        get() = prefs.getString("last_channel", "")!!
+        private set(value) { prefs.edit().putString("last_channel", value).apply() }
+    var previousChannelId: String
+        get() = prefs.getString("previous_channel", "")!!
+        private set(value) { prefs.edit().putString("previous_channel", value).apply() }
+
+    /** Adult channels are never remembered, so they cannot become the startup channel or the recall target. */
+    fun noteChannel(channel: Channel) {
+        if (channel.adult || channel.id == lastChannelId) return
+        previousChannelId = lastChannelId
+        lastChannelId = channel.id
+    }
+
+    /** Open Live TV on the last channel watched. */
+    var resumeLast: Boolean
+        get() = prefs.getBoolean("resume_last", true)
+        set(value) { prefs.edit().putBoolean("resume_last", value).apply() }
+
     /** Group ids repeat between live, movies and series, so a hidden group is stored as "kind:id". */
     fun groupKey(kind: String, id: String) = "$kind:$id"
 
