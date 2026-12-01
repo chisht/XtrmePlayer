@@ -521,6 +521,19 @@ def run():
         root, _ = wait_for("adult channel listed", lambda r: "Hot XXX" in texts(r), 20)
         check("and its channels", root is not None, "; ".join(texts())[:300])
     screenshot("home-adult-shown")
+    # ---------------------------------------------------------------- leaving the app asks first
+    def resumed():
+        out = shell("dumpsys", "activity", "activities", check=False)
+        return " | ".join(l.strip() for l in out.splitlines() if "ResumedActivity" in l)[:200]
+    to_hub()
+    key(4)
+    time.sleep(1.2)
+    now_resumed = resumed()
+    check("one Back on the main menu does not exit the app", PKG in now_resumed, now_resumed)
+    key(4)
+    time.sleep(2)
+    now_resumed = resumed()
+    check("a second Back on the main menu exits", PKG not in now_resumed, now_resumed)
     crashes = [l for l in shell("logcat", "-d", "-b", "crash", check=False).splitlines() if PKG in l]
     check("app did not crash", not crashes, "\n".join(crashes[:5]))
     with open(os.path.join(OUT, "logcat.txt"), "w") as f:

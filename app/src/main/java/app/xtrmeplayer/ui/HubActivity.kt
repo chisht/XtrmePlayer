@@ -39,6 +39,16 @@ class HubActivity : AppCompatActivity() {
         }
         binding.hubSettings.scaleOnFocus(1.06f)
         binding.hubSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        // Back on the main menu leaves the app, so ask first: a second press within two seconds exits.
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            private var firstPress = 0L
+            override fun handleOnBackPressed() {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - firstPress < 2000) { isEnabled = false; onBackPressedDispatcher.onBackPressed(); return }
+                firstPress = now
+                Toast.makeText(this@HubActivity, "Press Back again to exit", Toast.LENGTH_SHORT).show()
+            }
+        })
         binding.hubLive.requestFocus()
         // Only the first time after the app starts: go straight to Live TV or the last section if that is what was chosen.
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_FIRST_START, false)) {
