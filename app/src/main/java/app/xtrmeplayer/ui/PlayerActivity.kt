@@ -87,9 +87,11 @@ class PlayerActivity : AppCompatActivity() {
             ensurePlayer()
             playChannel(position)
         } else {
+            var title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
             val url = intent.getStringExtra(EXTRA_EPISODE_URL) ?: intent.getStringExtra(EXTRA_MOVIE)?.let { id ->
-                withContext(Dispatchers.IO) { db.mediaItem("movies", id) }?.let { client.movieUrl(it.id, it.extension) }
+                withContext(Dispatchers.IO) { db.mediaItem("movies", id) }?.let { title = it.name; client.movieUrl(it.id, it.extension) }
             }
+            binding.playerView.findViewById<android.widget.TextView>(R.id.barTitle)?.text = title
             if (url == null) { finish(); return }
             ensurePlayer()
             play(url, false)
@@ -112,7 +114,12 @@ class PlayerActivity : AppCompatActivity() {
                 player = exo
                 binding.playerView.player = exo
                 binding.playerView.controllerShowTimeoutMs = 4000
+                binding.playerView.setControllerVisibilityListener(androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
+                    if (visibility == View.VISIBLE) refreshStreamInfo()
+                })
                 exo.addListener(object : Player.Listener {
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
+                    override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
                     override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) retries = 0 }
                     override fun onPlayerError(error: PlaybackException) {
                         // Live streams drop now and then; try again a few times before bothering the user.
@@ -196,7 +203,23 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Resolution, codecs, bitrate and dropped frames, on the live info bar and the movie control bar. */
+    private fun refreshStreamInfo() {
+        val exo = player ?: return
+        val video = exo.videoFormat
+        val audio = exo.audioFormat
+        exo.videoDecoderCounters?.ensureUpdated()
+        val text = app.xtrmeplayer.data.StreamInfo.describe(
+            video?.width ?: 0, video?.height ?: 0, video?.frameRate ?: -1f, video?.sampleMimeType,
+            video?.let { if (it.averageBitrate > 0) it.averageBitrate else it.bitrate } ?: -1,
+            audio?.sampleMimeType, audio?.channelCount ?: -1, exo.videoDecoderCounters?.droppedBufferCount ?: 0,
+        )
+        binding.streamInfo.text = text
+        binding.playerView.findViewById<android.widget.TextView>(R.id.barInfo)?.text = text
+    }
+
     private fun showOverlay() {
+        refreshStreamInfo()
         binding.channelOverlay.visibility = View.VISIBLE
         binding.channelOverlay.removeCallbacks(hideOverlay)
         binding.channelOverlay.postDelayed(hideOverlay, 5000)
