@@ -361,11 +361,10 @@ class MainActivity : AppCompatActivity() {
             val digit = NumberEntry.digitOf(event.keyCode)
             if (digit >= 0) { numberEntry.digit(digit); return true }
         }
-        if (event.action == KeyEvent.ACTION_DOWN && binding.items.hasFocus()) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { page(-1); return true }
-                KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { page(1); return true }
-            }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val direction = pagingDirection(event.keyCode)
+            // Pages whichever list has the cursor: groups, channels or the schedule.
+            if (direction != 0) focusedList()?.let { page(it, direction); return true }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -388,15 +387,26 @@ class MainActivity : AppCompatActivity() {
         if (previous != null) tuneTo(previous) else Toast.makeText(this, "No previous channel", Toast.LENGTH_SHORT).show()
     }
 
-    private fun page(direction: Int) {
-        val count = binding.items.adapter?.itemCount ?: return
+    private fun focusedList(): androidx.recyclerview.widget.RecyclerView? {
+        var view: View? = currentFocus
+        while (view != null) {
+            if (view is androidx.recyclerview.widget.RecyclerView) return view
+            view = view.parent as? View
+        }
+        return null
+    }
+
+    private fun page(list: androidx.recyclerview.widget.RecyclerView, direction: Int) {
+        val count = list.adapter?.itemCount ?: return
         if (count == 0) return
-        val lm = binding.items.layoutManager as? LinearLayoutManager ?: return
-        val shown = (lm.findLastVisibleItemPosition() - lm.findFirstVisibleItemPosition() + 1).coerceAtLeast(1)
-        val target = (lastItemPos.coerceAtLeast(0) + direction * shown).coerceIn(0, count - 1)
-        lastItemPos = target
-        binding.items.scrollToPosition(target)
-        binding.items.post { binding.items.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
+        val manager = list.layoutManager as? LinearLayoutManager ?: return
+        val shown = (manager.findLastVisibleItemPosition() - manager.findFirstVisibleItemPosition() + 1).coerceAtLeast(1)
+        val current = list.focusedChild?.let { list.getChildAdapterPosition(it) }?.takeIf { it >= 0 }
+            ?: manager.findFirstVisibleItemPosition().coerceAtLeast(0)
+        val target = (current + direction * shown).coerceIn(0, count - 1)
+        if (list === binding.items) lastItemPos = target
+        list.scrollToPosition(target)
+        list.post { list.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
     }
 
     // ------------------------------------------------------------------ context menus (hold OK or Menu)

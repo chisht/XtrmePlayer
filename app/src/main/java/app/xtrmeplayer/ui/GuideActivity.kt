@@ -77,6 +77,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     override fun onStop() {
         super.onStop()
+        previewJob?.cancel()
         mini.release() // free the connection whenever the guide is left
     }
 
@@ -170,7 +171,18 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     // ------------------------------------------------------------------ grid callbacks
 
+    private var previewJob: kotlinx.coroutines.Job? = null
+    private var lastSelectedChannel = ""
+
     override fun onSelectionChanged(channel: Channel, programme: Programme?) {
+        // Same setting and wait as the Live TV list: rest on a channel and it starts playing in the mini player.
+        if (channel.id != lastSelectedChannel) {
+            lastSelectedChannel = channel.id
+            previewJob?.cancel()
+            if (prefs.previewOnFocus && mini.channel?.id != channel.id && (programme == null || programme.stop > System.currentTimeMillis())) {
+                previewJob = lifecycleScope.launch { kotlinx.coroutines.delay(prefs.previewDelaySeconds * 1000L); mini.play(channel) }
+            }
+        }
         val number = if (channel.number > 0) "${channel.number}  " else ""
         binding.guideTitle.text = programme?.title ?: "No guide information"
         binding.guideTime.text = number + channel.name + (programme?.let { "  ·  ${time(it.start)}–${time(it.stop)}" } ?: "")
