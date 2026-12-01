@@ -64,6 +64,9 @@ class ChannelAdapter(
         b.title.text = item.name
         b.logo.load(item.logo) { placeholder(R.drawable.logo_tile); error(R.drawable.logo_tile); crossfade(true) }
         b.favourite.text = if (item.favourite) "★" else ""
+        val badge = app.xtrmeplayer.data.Catchup.badge(item)
+        b.catchup.text = badge.orEmpty()
+        b.catchup.visibility = if (badge != null) android.view.View.VISIBLE else android.view.View.GONE
         bindProgramme(holder, item)
         // Channels the XMLTV guide knows nothing about: ask the provider once, then refresh just this row.
         epg.request(scope, item) {

@@ -262,6 +262,11 @@ def run():
     save_dump("home")
     seen = texts(root)
 
+    # Channels with a catch-up archive say so in the list, with the number of days (News One has 3 in the fake provider).
+    root = dump()
+    badges = [n.get("text", "") for n in nodes(root) if rid(n) == "catchup" and n.get("text")]
+    check("channels with catch-up show a badge with the number of days", any("3d" in b for b in badges), "badges: %s" % badges)
+
     # ---------------------------------------------------------------- Right from the channel list opens the programme list
     tap(find(dump(), "title", text="News One"))
     time.sleep(1.5)
