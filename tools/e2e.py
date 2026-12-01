@@ -145,6 +145,8 @@ def open_section(tile):
 
 def show_groups():
     """Live TV: Left from the channel list shows the group list in its place."""
+    key(186)  # the green key opens the group list wherever the cursor is
+    time.sleep(1.0)
     for _ in range(5):
         if find(dump(), "title", text="Sports") is not None:
             return
