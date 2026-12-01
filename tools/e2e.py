@@ -214,13 +214,14 @@ def run():
 
     # ---------------------------------------------------------------- adult hiding (the add-on's rules)
     check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
-    check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in seen)
     # The group list is not a permanent column in Live TV any more: the Live TV tab shows it in place of the channel list.
     tap(find(root, "tabLive"))
     time.sleep(1.5)
     groups = texts(dump())
     check("the Live TV tab shows the group list", "Sports" in groups and "News" in groups, "; ".join(groups)[:300])
     check("adult group is not listed", not any("ADULTS" in t for t in groups))
+    # "Adult Swim" is a group of cartoons: its channel is listed and the group itself is not mistaken for adult.
+    check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in groups, "channels: %s; groups: %s" % ("Cartoons" in seen, "; ".join(groups)[:200]))
 
     # ---------------------------------------------------------------- guide status and now/next
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
