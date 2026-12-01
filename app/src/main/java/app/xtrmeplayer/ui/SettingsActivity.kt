@@ -58,8 +58,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.resumeSwitch.setOnCheckedChangeListener { _, checked -> prefs.resumeLast = checked }
         binding.save.setOnClickListener {
             saveTraktFields()
-            store.save(Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString()))
-            SyncWorker.schedule(this); SyncWorker.refreshNow(this)
+            val before = store.load()
+            val after = Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString())
+            store.save(after)
+            // A running update is only restarted when the login changed; otherwise pressing this must not throw away minutes of downloading.
+            val loginChanged = before.server != after.server || before.username != after.username || before.password != after.password || before.userAgent != after.userAgent
+            SyncWorker.schedule(this); SyncWorker.refreshNow(this, replace = loginChanged)
             Toast.makeText(this, "Saved. Refresh queued.", Toast.LENGTH_SHORT).show(); finish()
         }
         binding.signOut.setOnClickListener {
