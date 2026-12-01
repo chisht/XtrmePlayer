@@ -90,8 +90,12 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         categoryAdapter = CategoryAdapter({
-            selectCategory(it.id)
-            if (mode == "live") { focusItemsWhenLoaded = true; showChannels(false) }
+            // OK (or Right) on a group opens that group. On the group that is already open it just goes back to its channels.
+            if (mode == "live" && groupsShown && it.id == categoryId) showChannels()
+            else {
+                selectCategory(it.id)
+                if (mode == "live") { focusItemsWhenLoaded = true; showChannels(false) }
+            }
         }, ::groupOptions)
         // Back from a list goes to the tab row first; Back again leaves the app. (The group-list callback is added after this one, so it wins.)
         onBackPressedDispatcher.addCallback(this, backToMenu)
@@ -431,7 +435,8 @@ class MainActivity : AppCompatActivity() {
             val focus = currentFocus
             // Left from the channel list shows the groups; Right from the group list goes back to the channels.
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && !groupsShown && focus != null && isInside(focus, binding.items)) { showGroups(); return true }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && groupsShown && focus != null && isInside(focus, binding.categories)) { showChannels(); return true }
+            // Right on a group is the same as OK on it: open that group (not the one that was open before).
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && groupsShown && focus != null && isInside(focus, binding.categories)) { focus.performClick(); return true }
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
