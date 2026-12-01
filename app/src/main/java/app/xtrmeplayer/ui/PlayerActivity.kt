@@ -281,10 +281,13 @@ class PlayerActivity : AppCompatActivity() {
     private fun watchStreams() {
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                // Providers keep counting a stream they were told is closed for a while, so a count read right after
+                // switching channel is too high. Read again after 6 and 20 seconds, then once a minute.
+                var round = 0
                 while (true) {
                     streamsText = withContext(Dispatchers.IO) { app.xtrmeplayer.data.ConnectionGate.streams(this@PlayerActivity) }.orEmpty()
                     refreshStreamInfo()
-                    delay(60_000)
+                    delay(when (round++) { 0 -> 6_000L; 1 -> 14_000L; else -> 60_000L })
                 }
             }
         }
