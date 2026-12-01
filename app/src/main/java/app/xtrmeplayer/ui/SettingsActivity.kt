@@ -43,6 +43,8 @@ class SettingsActivity : AppCompatActivity() {
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
+        binding.smoothSwitch.isChecked = prefs.smoothTransition
+        binding.smoothSwitch.setOnCheckedChangeListener { _, checked -> prefs.smoothTransition = checked }
         binding.keysButton.scaleOnFocus(1.05f)
         binding.keysButton.setOnClickListener { startActivity(Intent(this, KeysActivity::class.java)) }
         binding.previewDelay.scaleOnFocus(1.05f)

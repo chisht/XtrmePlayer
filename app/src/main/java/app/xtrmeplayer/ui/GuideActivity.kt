@@ -246,8 +246,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         }
         // Like Live TV: OK plays the channel in the mini player; OK again on the playing channel is full screen.
         if (mini.active && mini.channel?.id == channel.id) {
-            mini.release()
-            startActivity(PlayerActivity.channelIntent(this, channel.id, currentGroup().id, currentGroup().id == "fav"))
+            mini.handOff()
+            startGrowing(PlayerActivity.channelIntent(this, channel.id, currentGroup().id, currentGroup().id == "fav"), binding.guideMiniFrame)
         } else {
             mini.play(channel)
         }

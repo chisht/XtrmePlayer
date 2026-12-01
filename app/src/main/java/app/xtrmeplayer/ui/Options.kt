@@ -26,3 +26,10 @@ fun programmeOptions(context: Context, title: String, extra: List<Option> = empt
     Option("Search this title in the guide") { context.startActivity(SearchActivity.intent(context, title, guide = true)) },
     Option("Search movies and series") { context.startActivity(SearchActivity.intent(context, title)) },
 ))
+
+/** Opens [intent] with the picture growing out of [from] (the small window) when the setting allows, else plainly. */
+fun androidx.appcompat.app.AppCompatActivity.startGrowing(intent: android.content.Intent, from: View) {
+    if (app.xtrmeplayer.data.AppPrefs(this).smoothTransition) {
+        startActivity(intent, android.app.ActivityOptions.makeSceneTransitionAnimation(this, from, "stream").toBundle())
+    } else startActivity(intent)
+}

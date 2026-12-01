@@ -96,6 +96,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
+        // Back from full screen on another channel (channel up/down there): show that channel's schedule and keep the list in step.
+        mini.onAdopted = { channel ->
+            shownChannel = channel
+            showSchedule(channel)
+            visibleChannels.indexOfFirst { it.id == channel.id }.takeIf { it >= 0 }?.let { lastItemPos = it }
+        }
         startupPending = savedInstanceState == null && prefs.resumeLast
         if (savedInstanceState == null) syncTraktInBackground()
         guardFocus()
@@ -302,8 +308,8 @@ class MainActivity : AppCompatActivity() {
     private fun onChannelClick(channel: Channel) {
         previewJob?.cancel()
         if (mini.active && mini.channel?.id == channel.id) {
-            mini.release() // hand the connection to the full-screen player
-            startActivity(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"))
+            mini.handOff() // the stream keeps playing; the full-screen player takes it over
+            startGrowing(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"), binding.miniFrame)
         } else {
             mini.play(channel)
             showSchedule(channel)

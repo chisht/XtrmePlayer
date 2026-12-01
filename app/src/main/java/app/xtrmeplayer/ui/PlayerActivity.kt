@@ -81,6 +81,9 @@ class PlayerActivity : AppCompatActivity() {
         // sit in front of the arrow keys that change channel.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         savedInstanceState?.let { position = it.getInt(STATE_POSITION) }
+        // Hold the grow-from-the-mini-window animation until the picture is attached, but never for long.
+        postponeEnterTransition()
+        binding.root.postDelayed({ startPostponedEnterTransition() }, 600)
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
     }
 
@@ -100,8 +103,11 @@ class PlayerActivity : AppCompatActivity() {
             if (list.isEmpty()) { finish(); return }
             // Live TV has nothing to pause or seek; the player's own control bar only sat on the picture and dimmed it.
             binding.playerView.useController = false
-            ensurePlayer()
-            playChannel(position)
+            // Coming from the mini player on this channel: take over its stream instead of opening it again.
+            val offered = if (!restored) SharedStream.take(channelId) else null
+            if (offered != null) attach(offered) else ensurePlayer()
+            playChannel(position, adopted = offered != null)
+            binding.playerView.post { startPostponedEnterTransition() }
         } else {
             var title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
             watchKey = intent.getStringExtra(EXTRA_WATCH_KEY)
@@ -127,6 +133,7 @@ class PlayerActivity : AppCompatActivity() {
             if (url == null) { finish(); return }
             ensurePlayer()
             play(url, false)
+            binding.playerView.post { startPostponedEnterTransition() }
         }
     }
 
@@ -139,49 +146,53 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun ensurePlayer(): ExoPlayer {
-        player?.let { return it }
-        return PlayerFactory.build(this, client.credentials.userAgent)
-.also { exo ->
-                player = exo
-                binding.playerView.player = exo
-                binding.playerView.controllerShowTimeoutMs = 4000
-                binding.playerView.setControllerVisibilityListener(androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
-                    if (visibility == View.VISIBLE) refreshStreamInfo()
-                })
-                exo.addListener(object : Player.Listener {
-                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
-                    override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
-                    override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_READY) retries = 0
-                        if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
-                        if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
+    private val playerListener = object : Player.Listener {
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
+                override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) retries = 0
+                    if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
+                    if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
+                }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (traktStarted) scrobble(if (playWhenReady) "start" else "pause")
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    // Live streams drop now and then; try again a few times before bothering the user.
+                    if (currentLive && retries < MAX_RETRIES) {
+                        retries++
+                        binding.playerView.removeCallbacks(retryPlayback)
+                        binding.playerView.postDelayed(retryPlayback, 1500L * retries)
+                    } else {
+                        Toast.makeText(this@PlayerActivity, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
                     }
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                        if (traktStarted) scrobble(if (playWhenReady) "start" else "pause")
-                    }
-                    override fun onPlayerError(error: PlaybackException) {
-                        // Live streams drop now and then; try again a few times before bothering the user.
-                        if (currentLive && retries < MAX_RETRIES) {
-                            retries++
-                            binding.playerView.removeCallbacks(retryPlayback)
-                            binding.playerView.postDelayed(retryPlayback, 1500L * retries)
-                        } else {
-                            Toast.makeText(this@PlayerActivity, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                })
-            }
+                }
     }
 
-    private fun playChannel(index: Int) {
+    private fun ensurePlayer(): ExoPlayer {
+        player?.let { return it }
+        return PlayerFactory.build(applicationContext, client.credentials.userAgent).also { attach(it) }
+    }
+
+    /** Uses [exo] for the picture: a fresh player, or the stream the mini player handed over. */
+    private fun attach(exo: ExoPlayer) {
+        player = exo
+        binding.playerView.player = exo
+        binding.playerView.controllerShowTimeoutMs = 4000
+        binding.playerView.setControllerVisibilityListener(androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
+            if (visibility == View.VISIBLE) refreshStreamInfo()
+        })
+        exo.addListener(playerListener)
+    }
+
+    private fun playChannel(index: Int, adopted: Boolean = false) {
         if (channels.isEmpty()) return
         position = (index + channels.size) % channels.size
         val channel = channels[position]
         android.util.Log.i("PlayerActivity", "playing channel ${channel.id} (${channel.name}) at $position of ${channels.size}")
         retries = 0
         AppPrefs(this).noteChannel(channel)
-        play(client.liveUrl(channel.id), true)
+        if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
         binding.programmeTitle.text = ""
         binding.nextTitle.text = ""
@@ -394,6 +405,20 @@ class PlayerActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_POSITION, position)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Leaving with Back: give the live stream back to the screen underneath, which keeps playing it in its mini player.
+        val exo = player
+        val channel = channels.getOrNull(position)
+        if (isFinishing && currentLive && exo != null && channel != null) {
+            binding.playerView.removeCallbacks(retryPlayback)
+            exo.removeListener(playerListener)
+            binding.playerView.player = null
+            player = null
+            SharedStream.offer(exo, channel)
+        }
     }
 
     override fun onStop() {

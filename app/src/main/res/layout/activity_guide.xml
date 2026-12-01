@@ -13,8 +13,8 @@
             <TextView android:id="@+id/guideTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="@color/accent" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
             <TextView android:id="@+id/guidePlot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/text_secondary" android:textSize="12sp" android:maxLines="3" android:ellipsize="end" />
         </LinearLayout>
-        <FrameLayout android:id="@+id/guideMiniFrame" android:layout_width="180dp" android:layout_height="101dp" android:background="#000000" android:contentDescription="Mini player" android:importantForAccessibility="yes">
-            <androidx.media3.ui.PlayerView xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/guideMini" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="false" app:use_controller="false" app:show_buffering="when_playing" app:resize_mode="fit" />
+        <FrameLayout android:id="@+id/guideMiniFrame" android:transitionName="stream" android:layout_width="180dp" android:layout_height="101dp" android:background="#000000" android:contentDescription="Mini player" android:importantForAccessibility="yes">
+            <androidx.media3.ui.PlayerView xmlns:app="http://schemas.android.com/apk/res-auto" android:id="@+id/guideMini" app:surface_type="texture_view" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="false" app:use_controller="false" app:show_buffering="when_playing" app:resize_mode="fit" />
             <TextView android:id="@+id/guideMiniHint" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:padding="8dp" android:text="@string/mini_hint_short" android:textColor="@color/text_muted" android:textSize="11sp" />
         </FrameLayout>
     </LinearLayout>
