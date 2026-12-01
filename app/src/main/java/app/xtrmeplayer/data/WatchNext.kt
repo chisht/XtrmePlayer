@@ -11,6 +11,8 @@ import androidx.tvprovider.media.tv.WatchNextProgram
  * but not finished; selecting one opens the app on it. Off unless switched on in Settings. Everything here is
  * best-effort: on a device without the TV provider it quietly does nothing.
  */
+// The TV provider's builder methods are the documented way to publish to Continue Watching, but lint flags them as library-internal.
+@android.annotation.SuppressLint("RestrictedApi")
 object WatchNext {
     /** xtrmeplayer://watch/<provider>/<movie|series>/<id>?name=... */
     fun link(providerId: String, kind: String, id: String, name: String = ""): Uri =
