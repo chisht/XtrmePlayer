@@ -558,7 +558,15 @@ class MainActivity : AppCompatActivity() {
         val last = ((binding.items.adapter?.itemCount ?: 1) - 1).coerceAtLeast(0)
         val position = lastItemPos.coerceIn(0, last)
         binding.items.scrollToPosition(position)
-        binding.items.post { binding.items.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus() }
+        // The list was only just filled, so the row may not be laid out yet. Keep trying until it exists; otherwise the
+        // request does nothing and Android picks a row by position (often the one level with the group that was pressed).
+        var tries = 0
+        fun attempt() {
+            val row = binding.items.findViewHolderForAdapterPosition(position)?.itemView
+            if (row != null && row.requestFocus()) return
+            if (++tries < 20) binding.items.postDelayed(::attempt, 50)
+        }
+        binding.items.post(::attempt)
     }
 
     /** Live TV has no permanent group column and gives the picture more room. Movies and Series keep the group column beside the list. */
