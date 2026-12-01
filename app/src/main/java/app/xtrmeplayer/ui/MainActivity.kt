@@ -96,13 +96,15 @@ class MainActivity : AppCompatActivity() {
         // Back from a list goes to the tab row first; Back again leaves the app. (The group-list callback is added after this one, so it wins.)
         onBackPressedDispatcher.addCallback(this, backToMenu)
         onBackPressedDispatcher.addCallback(this, closeGroupsOnBack)
-        // The picture beside the list is 16:9 and as big as the room allows.
+        // The picture beside the list is 16:9 but kept to a little over a third of the panel's height, so the schedule below has room.
         binding.livePanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val width = binding.miniFrame.width
-            if (width > 0 && binding.livePanel.height > 0) {
-                val height = minOf(width * 9 / 16, (binding.livePanel.height * 0.6).toInt())
+            val room = binding.livePanel.width - binding.livePanel.paddingLeft - binding.livePanel.paddingRight
+            val panelHeight = binding.livePanel.height
+            if (room > 0 && panelHeight > 0) {
+                val height = minOf(room * 9 / 16, (panelHeight * 0.38).toInt())
+                val width = height * 16 / 9
                 val params = binding.miniFrame.layoutParams
-                if (params.height != height) { params.height = height; binding.miniFrame.layoutParams = params }
+                if (params.height != height || params.width != width) { params.height = height; params.width = width; binding.miniFrame.layoutParams = params }
             }
         }
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
@@ -526,7 +528,7 @@ class MainActivity : AppCompatActivity() {
         if (live) {
             groups.width = 0; groups.weight = 1f
             items.weight = 1f
-            panel.weight = 1.35f
+            panel.weight = 1.2f
             binding.categories.visibility = if (groupsShown) View.VISIBLE else View.GONE
             binding.itemsFrame.visibility = if (groupsShown) View.GONE else View.VISIBLE
         } else {
