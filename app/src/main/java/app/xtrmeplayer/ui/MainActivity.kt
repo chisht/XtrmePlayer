@@ -415,6 +415,12 @@ class MainActivity : AppCompatActivity() {
             val digit = NumberEntry.digitOf(event.keyCode)
             if (digit >= 0) { numberEntry.digit(digit); return true }
         }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val focus = currentFocus
+            // Further left than the group list is the tab menu; further right than the schedule are Search, Refresh and Settings.
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && isInside(focus, binding.categories)) { pills[currentTab].requestFocus(); return true }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) { binding.search.requestFocus(); return true }
+        }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus
             // Left from the channel list shows the groups; Right from the group list goes back to the channels.
