@@ -176,6 +176,15 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def open_streams():
+    """How many live streams the fake provider has open right now (-1 if it cannot be asked)."""
+    import urllib.request
+    try:
+        return int(urllib.request.urlopen("http://127.0.0.1:8080/_open", timeout=5).read())
+    except Exception:
+        return -1
+
+
 def provider_log():
     try:
         return open(LOG).read()
@@ -325,10 +334,12 @@ def run():
     check("the mini player plays live video beside the channel list",
           "/live/u/p%40ss/101.ts" in provider_log() and mini_luma > 40, "mean luma %.1f, frame %s" % (mini_luma, frame is not None))
     check("the selected channel's schedule is shown beside the mini player", any("News1.uk show" in t for t in texts(root)))
+    check("one stream is open while the preview plays", open_streams() == 1, "open streams: %s" % open_streams())
     tap(find(root, "title", text="News One"))
     root, _ = wait_for("player", lambda r: find(r, "playerView"), 30)
     check("pressing OK on the playing channel goes full screen", root is not None)
     time.sleep(6)
+    check("one stream is open after the preview hands over to full screen (no leftover connection)", open_streams() == 1, "open streams: %s" % open_streams())
     shot = screenshot("player-101")
     brightness = video_brightness(shot)
     check("video is decoded and drawn on screen", brightness > 40, "mean luma %.1f" % brightness)
