@@ -73,7 +73,7 @@ class WatchTest {
         assertEquals(2, db.continueIds("series").size)
     }
 
-    @Test fun watchMapIsKeyedByIdAndSurvivesTheDbBeingReopened() {
+    @Test fun watchMapIsKeyedByItemId() {
         db.saveWatch("episode:10", "E1", 10 * minute, 40 * minute, seriesId = "78")
         assertEquals(setOf("10"), db.watchMap("episode").keys)
         assertTrue(db.watchMap("movie").isEmpty())
