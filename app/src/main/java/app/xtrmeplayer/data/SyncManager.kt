@@ -88,9 +88,13 @@ class SyncManager(context: Context) {
                 try {
                     status = download(if (useHttp1) http1 else client.httpClient)
                     if (prefs.guideHttp1 != useHttp1) prefs.guideHttp1 = useHttp1
+                    if (attempt > 1) CrashLog.note(appContext, "Guide downloaded on attempt $attempt over ${if (useHttp1) "HTTP/1.1" else "HTTP/2"}: $status")
                     break
                 } catch (e: Exception) {
-                    CrashLog.note(appContext, "Guide update failed (attempt $attempt of 3)", e)
+                    val over = if (useHttp1) "HTTP/1.1" else "HTTP/2"
+                    // A failed attempt that is retried is one line; the full trace is kept only when the last attempt fails too.
+                    if (attempt < 3) CrashLog.note(appContext, "Guide download attempt $attempt of 3 over $over failed: ${e.message ?: e.javaClass.simpleName}")
+                    else CrashLog.note(appContext, "Guide update failed (attempt $attempt of 3 over $over)", e)
                     status = "failed: ${e.message ?: e.javaClass.simpleName}"
                     if (attempt < 3) progress("The guide download was interrupted, trying again…", true)
                 }

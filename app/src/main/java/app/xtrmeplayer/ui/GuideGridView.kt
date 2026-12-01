@@ -170,14 +170,17 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
                 if (selRow == 0) return false // let focus go up to the header buttons
                 moveDown(-1); return true
             }
-            KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { moveDown(visibleRows()); return true }
-            KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { moveDown(-visibleRows()); return true }
             // OK acts on release, so that holding it can open the context menu instead.
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                 if (event.repeatCount == 0) { longPressed = false; event.startTracking() }
                 return true
             }
-            KeyEvent.KEYCODE_MENU -> return true
+        }
+        // Page up and down are whatever keys are set in Remote keys.
+        when (app.xtrmeplayer.data.KeyMapStore.get(context).resolve(app.xtrmeplayer.data.KeyContext.BROWSE, keyCode)) {
+            app.xtrmeplayer.data.KeyAction.PAGE_DOWN -> { moveDown(visibleRows()); return true }
+            app.xtrmeplayer.data.KeyAction.PAGE_UP -> { moveDown(-visibleRows()); return true }
+            else -> {}
         }
         return super.onKeyDown(keyCode, event)
     }
@@ -198,12 +201,25 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
                 longPressed = false
                 return true
             }
-            KeyEvent.KEYCODE_MENU -> {
-                channels.getOrNull(selRow)?.let { listener?.onOptions(it, row(selRow).getOrNull(selIndex)) }
-                return true
-            }
         }
         return super.onKeyUp(keyCode, event)
+    }
+
+    /** Moves the cursor to a channel's row, on the programme that is on now (coming back from full screen on another channel). */
+    fun selectChannel(channelId: String) {
+        val row = channels.indexOfFirst { it.id == channelId }
+        if (row < 0) return
+        selRow = row
+        selTime = System.currentTimeMillis()
+        ensureVisible()
+        loadVisibleRows()
+        reselect()
+        invalidate()
+    }
+
+    /** Opens the context menu for the selected block (the Options key). */
+    fun openOptions() {
+        channels.getOrNull(selRow)?.let { listener?.onOptions(it, row(selRow).getOrNull(selIndex)) }
     }
 
     private fun moveAcross(step: Int) {

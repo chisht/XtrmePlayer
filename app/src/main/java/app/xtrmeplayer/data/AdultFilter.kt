@@ -88,8 +88,13 @@ class AppPrefs(context: Context) {
 
     /** The provider's guide download only works over plain HTTP/1.1 (HTTP/2 gets reset), learned from an earlier update. */
     var guideHttp1: Boolean
-        get() = prefs.getBoolean("guide_http1", false)
+        get() = prefs.getBoolean("guide_http1", true) // HTTP/1.1 first, like the Kodi add-on: some providers reset HTTP/2 streams
         set(value) { prefs.edit().putBoolean("guide_http1", value).apply() }
+
+    /** Animate the picture growing from the small window to full screen and back (a texture surface and a shared-element transition). */
+    var smoothTransition: Boolean
+        get() = prefs.getBoolean("smooth_transition", true)
+        set(value) { prefs.edit().putBoolean("smooth_transition", value).apply() }
 
     /** Group ids repeat between live, movies and series, so a hidden group is stored as "kind:id". */
     fun groupKey(kind: String, id: String) = "$kind:$id"

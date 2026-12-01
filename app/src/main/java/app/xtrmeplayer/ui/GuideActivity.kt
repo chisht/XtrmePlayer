@@ -14,6 +14,9 @@ import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.KeyAction
+import app.xtrmeplayer.data.KeyContext
+import app.xtrmeplayer.data.KeyMapStore
 import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.PlayerDb
@@ -41,6 +44,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         binding = ActivityGuideBinding.inflate(layoutInflater)
         setContentView(binding.root)
         mini = MiniPlayer(this, binding.guideMini, binding.guideMiniHint)
+        // Back from full screen on another channel (channel up/down there): put the cursor on the channel that is playing.
+        mini.onAdopted = { channel -> binding.grid.selectChannel(channel.id) }
         binding.close.setOnClickListener { finish() }
         binding.groupButton.scaleOnFocus(1.05f)
         binding.close.scaleOnFocus(1.05f)
@@ -77,6 +82,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     override fun onStop() {
         super.onStop()
+        previewJob?.cancel()
         mini.release() // free the connection whenever the guide is left
     }
 
@@ -114,6 +120,18 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         if (binding.groupPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
             closeGroups(); return true
         }
+        // Page up and down in the group panel.
+        if (binding.groupPanel.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN) {
+            val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
+            if (action == KeyAction.PAGE_UP || action == KeyAction.PAGE_DOWN) {
+                pageList(binding.groupList, if (action == KeyAction.PAGE_UP) -1 else 1)
+                return true
+            }
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && binding.groupPanel.visibility != View.VISIBLE) {
+            val action = KeyMapStore.get(this).resolve(KeyContext.BROWSE, event.keyCode)
+            if (action != null && runKeyAction(action)) return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -121,13 +139,7 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         val group = currentGroup()
         val channelItems = listOf(
             Option(if (mini.active && mini.channel?.id == channel.id) "Watch full screen" else "Watch") { onActivate(channel, null) },
-            Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") {
-                lifecycleScope.launch {
-                    val added = withContext(Dispatchers.IO) { db.toggleFavourite(channel.id) }
-                    Toast.makeText(this@GuideActivity, if (added) "Added to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show()
-                    keepRow(channel.id)
-                }
-            },
+            Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") { toggleFavourite(channel) },
             Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
             Option("Hide channel") {
                 prefs.hiddenChannels = prefs.hiddenChannels + channel.id
@@ -170,7 +182,59 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
 
     // ------------------------------------------------------------------ grid callbacks
 
+    private var selectedChannel: Channel? = null
+    private var selectedProgramme: Programme? = null
+
+    /** What a mapped key does in the guide. Paging is handled by the grid itself. */
+    private fun runKeyAction(action: KeyAction): Boolean = when (action) {
+        KeyAction.OPTIONS -> { binding.grid.openOptions(); true }
+        KeyAction.FAVOURITE -> selectedChannel?.let { toggleFavourite(it); true } ?: false
+        KeyAction.GROUP_LIST -> { openGroups(); true }
+        KeyAction.NEXT_GROUP, KeyAction.PREVIOUS_GROUP -> {
+            if (groups.isNotEmpty()) {
+                groupIndex = (groupIndex + (if (action == KeyAction.NEXT_GROUP) 1 else -1) + groups.size) % groups.size
+                loadGroup()
+            }
+            true
+        }
+        KeyAction.RECALL -> {
+            lifecycleScope.launch {
+                val previous = withContext(Dispatchers.IO) { prefs.previousChannelId.takeIf { it.isNotBlank() }?.let { db.channel(it) } }
+                if (previous != null) mini.play(previous) else Toast.makeText(this@GuideActivity, "No previous channel", Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+        KeyAction.SEARCH_TITLE -> {
+            val programme = selectedProgramme
+            val query = programme?.title ?: selectedChannel?.name?.let { ChannelName.base(it) }
+            query?.let { startActivity(SearchActivity.intent(this, it, guide = programme != null)); true } ?: false
+        }
+        KeyAction.OPEN_SEARCH -> { startActivity(SearchActivity.intent(this)); true }
+        else -> false
+    }
+
+    private fun toggleFavourite(channel: Channel) {
+        lifecycleScope.launch {
+            val added = withContext(Dispatchers.IO) { db.toggleFavourite(channel.id) }
+            Toast.makeText(this@GuideActivity, if (added) "Added to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show()
+            keepRow(channel.id)
+        }
+    }
+
+    private var previewJob: kotlinx.coroutines.Job? = null
+    private var lastSelectedChannel = ""
+
     override fun onSelectionChanged(channel: Channel, programme: Programme?) {
+        selectedChannel = channel
+        selectedProgramme = programme
+        // Same setting and wait as the Live TV list: rest on a channel and it starts playing in the mini player.
+        if (channel.id != lastSelectedChannel) {
+            lastSelectedChannel = channel.id
+            previewJob?.cancel()
+            if (prefs.previewOnFocus && mini.channel?.id != channel.id && (programme == null || programme.stop > System.currentTimeMillis())) {
+                previewJob = lifecycleScope.launch { kotlinx.coroutines.delay(prefs.previewDelaySeconds * 1000L); mini.play(channel) }
+            }
+        }
         val number = if (channel.number > 0) "${channel.number}  " else ""
         binding.guideTitle.text = programme?.title ?: "No guide information"
         binding.guideTime.text = number + channel.name + (programme?.let { "  ·  ${time(it.start)}–${time(it.stop)}" } ?: "")
@@ -192,8 +256,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         }
         // Like Live TV: OK plays the channel in the mini player; OK again on the playing channel is full screen.
         if (mini.active && mini.channel?.id == channel.id) {
-            mini.release()
-            startActivity(PlayerActivity.channelIntent(this, channel.id, currentGroup().id, currentGroup().id == "fav"))
+            mini.handOff()
+            startGrowing(PlayerActivity.channelIntent(this, channel.id, currentGroup().id, currentGroup().id == "fav"), binding.guideMiniFrame)
         } else {
             mini.play(channel)
         }

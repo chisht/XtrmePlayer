@@ -7,6 +7,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.ConnectionGate
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +21,8 @@ import app.xtrmeplayer.net.XtreamClient
 
 /**
  * The small picture next to the channel list. It owns one stream at a time and gives it up whenever the screen is
- * left, because every open stream counts against the provider's connection limit.
+ * left, because every open stream counts against the provider's connection limit. Going full screen hands the running
+ * stream over ([handOff]) instead of stopping it, and coming back takes it again ([resume]).
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MiniPlayer(private val context: Context, private val view: PlayerView, private val hint: TextView) {
@@ -33,12 +35,29 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         private set
     val active: Boolean get() = player != null
 
+    /** Called when the full-screen player gives a stream back (it may be on another channel than before). */
+    var onAdopted: ((Channel) -> Unit)? = null
+
     private val scope: CoroutineScope = MainScope()
     private var starting: Job? = null
 
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) retries = 0 }
+        override fun onPlayerError(error: PlaybackException) {
+            if (retries < MAX_RETRIES) {
+                retries++
+                view.removeCallbacks(retry)
+                view.postDelayed(retry, 1500L * retries)
+            } else {
+                hint.text = "Can't play this channel (${error.errorCodeName})"
+                hint.visibility = View.VISIBLE
+            }
+        }
+    }
+
     fun play(channel: Channel) {
         this.channel = channel
-        app.xtrmeplayer.data.AppPrefs(context).noteChannel(channel)
+        AppPrefs(context).noteChannel(channel)
         starting?.cancel() // the latest channel wins
         starting = scope.launch {
             val blocked = withContext(Dispatchers.IO) { ConnectionGate.blocked(context, ownOpen = player != null) }
@@ -60,7 +79,32 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         hint.visibility = View.GONE
     }
 
-    fun resume() { channel?.let { if (player == null) play(it) } }
+    /** Back on this screen: take the stream the full-screen player gave back, else start the remembered channel again. */
+    fun resume() {
+        SharedStream.takeAny()?.let { (exo, shown) ->
+            starting?.cancel()
+            channel = shown
+            retries = 0
+            attach(exo)
+            hint.visibility = View.GONE
+            onAdopted?.invoke(shown)
+            return
+        }
+        channel?.let { if (player == null) play(it) }
+    }
+
+    /** Going full screen: pass the running stream on. It keeps playing; only the window it is drawn in changes. */
+    fun handOff() {
+        val exo = player
+        val shown = channel
+        if (exo == null || shown == null) return
+        starting?.cancel()
+        view.removeCallbacks(retry)
+        exo.removeListener(listener)
+        view.player = null
+        player = null
+        SharedStream.offer(exo, shown)
+    }
 
     /** Free the connection but remember the channel. */
     fun release() {
@@ -81,24 +125,14 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
 
     private fun create(): ExoPlayer {
         val userAgent = CredentialStore(context).load().userAgent
-        return PlayerFactory.build(context, userAgent).also { exo ->
-            player = exo
-            view.player = exo
-            view.useController = false
-            exo.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) retries = 0 }
-                override fun onPlayerError(error: PlaybackException) {
-                    if (retries < MAX_RETRIES) {
-                        retries++
-                        view.removeCallbacks(retry)
-                        view.postDelayed(retry, 1500L * retries)
-                    } else {
-                        hint.text = "Can't play this channel (${error.errorCodeName})"
-                        hint.visibility = View.VISIBLE
-                    }
-                }
-            })
-        }
+        return PlayerFactory.build(context.applicationContext, userAgent).also { attach(it) }
+    }
+
+    private fun attach(exo: ExoPlayer) {
+        player = exo
+        view.player = exo
+        view.useController = false
+        exo.addListener(listener)
     }
 
     private companion object {

@@ -43,6 +43,10 @@ class SettingsActivity : AppCompatActivity() {
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
+        binding.smoothSwitch.isChecked = prefs.smoothTransition
+        binding.smoothSwitch.setOnCheckedChangeListener { _, checked -> prefs.smoothTransition = checked }
+        binding.keysButton.scaleOnFocus(1.05f)
+        binding.keysButton.setOnClickListener { startActivity(Intent(this, KeysActivity::class.java)) }
         binding.previewDelay.scaleOnFocus(1.05f)
         binding.previewDelay.setOnClickListener {
             val steps = listOf(1, 2, 3, 5, 8, 10)
@@ -54,8 +58,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.resumeSwitch.setOnCheckedChangeListener { _, checked -> prefs.resumeLast = checked }
         binding.save.setOnClickListener {
             saveTraktFields()
-            store.save(Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString()))
-            SyncWorker.schedule(this); SyncWorker.refreshNow(this)
+            val before = store.load()
+            val after = Credentials(binding.server.text.toString(), binding.username.text.toString(), binding.password.text.toString(), binding.userAgent.text.toString())
+            store.save(after)
+            // A running update is only restarted when the login changed; otherwise pressing this must not throw away minutes of downloading.
+            val loginChanged = before.server != after.server || before.username != after.username || before.password != after.password || before.userAgent != after.userAgent
+            SyncWorker.schedule(this); SyncWorker.refreshNow(this, replace = loginChanged)
             Toast.makeText(this, "Saved. Refresh queued.", Toast.LENGTH_SHORT).show(); finish()
         }
         binding.signOut.setOnClickListener {
@@ -77,6 +85,12 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         showHidden(prefs)
+        binding.refreshNow.scaleOnFocus(1.05f)
+        binding.refreshNow.setOnClickListener {
+            // The same background update as the automatic one, so only one ever runs at a time.
+            SyncWorker.refreshNow(this, replace = false)
+            Toast.makeText(this, "Update started. Its progress shows at the top of the home screen.", Toast.LENGTH_LONG).show()
+        }
         binding.accountCheck.setOnClickListener { checkAccount() }
         setupTrakt()
         if (credentials.configured) checkAccount()
@@ -218,8 +232,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showPreviewDelay(prefs: AppPrefs) {
-        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)"
-        binding.previewDelay.isEnabled = prefs.previewOnFocus
+        // Always selectable (a greyed-out button cannot be reached with the remote); the label says when previewing is off.
+        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)" +
+            if (prefs.previewOnFocus) "" else "  \u00B7  preview is off, turn it on above"
     }
 
     private fun showHidden(prefs: AppPrefs) {

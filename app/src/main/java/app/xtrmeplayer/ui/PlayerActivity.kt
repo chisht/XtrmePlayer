@@ -17,6 +17,9 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.KeyAction
+import app.xtrmeplayer.data.KeyContext
+import app.xtrmeplayer.data.KeyMapStore
 import app.xtrmeplayer.data.WatchProgress
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.CredentialStore
@@ -78,6 +81,9 @@ class PlayerActivity : AppCompatActivity() {
         // sit in front of the arrow keys that change channel.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         savedInstanceState?.let { position = it.getInt(STATE_POSITION) }
+        // Hold the grow-from-the-mini-window animation until the picture is attached, but never for long.
+        postponeEnterTransition()
+        binding.root.postDelayed({ startPostponedEnterTransition() }, 600)
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
     }
 
@@ -97,8 +103,11 @@ class PlayerActivity : AppCompatActivity() {
             if (list.isEmpty()) { finish(); return }
             // Live TV has nothing to pause or seek; the player's own control bar only sat on the picture and dimmed it.
             binding.playerView.useController = false
-            ensurePlayer()
-            playChannel(position)
+            // Coming from the mini player on this channel: take over its stream instead of opening it again.
+            val offered = if (!restored) SharedStream.take(channelId) else null
+            if (offered != null) attach(offered) else ensurePlayer()
+            playChannel(position, adopted = offered != null)
+            binding.playerView.post { startPostponedEnterTransition() }
         } else {
             var title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
             watchKey = intent.getStringExtra(EXTRA_WATCH_KEY)
@@ -124,6 +133,7 @@ class PlayerActivity : AppCompatActivity() {
             if (url == null) { finish(); return }
             ensurePlayer()
             play(url, false)
+            binding.playerView.post { startPostponedEnterTransition() }
         }
     }
 
@@ -136,49 +146,53 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun ensurePlayer(): ExoPlayer {
-        player?.let { return it }
-        return PlayerFactory.build(this, client.credentials.userAgent)
-.also { exo ->
-                player = exo
-                binding.playerView.player = exo
-                binding.playerView.controllerShowTimeoutMs = 4000
-                binding.playerView.setControllerVisibilityListener(androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
-                    if (visibility == View.VISIBLE) refreshStreamInfo()
-                })
-                exo.addListener(object : Player.Listener {
-                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
-                    override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
-                    override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_READY) retries = 0
-                        if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
-                        if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
+    private val playerListener = object : Player.Listener {
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
+                override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
+                override fun onPlaybackStateChanged(state: Int) {
+                    if (state == Player.STATE_READY) retries = 0
+                    if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
+                    if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
+                }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (traktStarted) scrobble(if (playWhenReady) "start" else "pause")
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    // Live streams drop now and then; try again a few times before bothering the user.
+                    if (currentLive && retries < MAX_RETRIES) {
+                        retries++
+                        binding.playerView.removeCallbacks(retryPlayback)
+                        binding.playerView.postDelayed(retryPlayback, 1500L * retries)
+                    } else {
+                        Toast.makeText(this@PlayerActivity, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
                     }
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                        if (traktStarted) scrobble(if (playWhenReady) "start" else "pause")
-                    }
-                    override fun onPlayerError(error: PlaybackException) {
-                        // Live streams drop now and then; try again a few times before bothering the user.
-                        if (currentLive && retries < MAX_RETRIES) {
-                            retries++
-                            binding.playerView.removeCallbacks(retryPlayback)
-                            binding.playerView.postDelayed(retryPlayback, 1500L * retries)
-                        } else {
-                            Toast.makeText(this@PlayerActivity, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                })
-            }
+                }
     }
 
-    private fun playChannel(index: Int) {
+    private fun ensurePlayer(): ExoPlayer {
+        player?.let { return it }
+        return PlayerFactory.build(applicationContext, client.credentials.userAgent).also { attach(it) }
+    }
+
+    /** Uses [exo] for the picture: a fresh player, or the stream the mini player handed over. */
+    private fun attach(exo: ExoPlayer) {
+        player = exo
+        binding.playerView.player = exo
+        binding.playerView.controllerShowTimeoutMs = 4000
+        binding.playerView.setControllerVisibilityListener(androidx.media3.ui.PlayerView.ControllerVisibilityListener { visibility ->
+            if (visibility == View.VISIBLE) refreshStreamInfo()
+        })
+        exo.addListener(playerListener)
+    }
+
+    private fun playChannel(index: Int, adopted: Boolean = false) {
         if (channels.isEmpty()) return
         position = (index + channels.size) % channels.size
         val channel = channels[position]
         android.util.Log.i("PlayerActivity", "playing channel ${channel.id} (${channel.name}) at $position of ${channels.size}")
         retries = 0
         AppPrefs(this).noteChannel(channel)
-        play(client.liveUrl(channel.id), true)
+        if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
         binding.programmeTitle.text = ""
         binding.nextTitle.text = ""
@@ -212,6 +226,23 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playChannelTitle(channel: Channel) {
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+    }
+
+    private fun toggleFavourite() {
+        val channel = channels.getOrNull(position) ?: return
+        lifecycleScope.launch {
+            val added = withContext(Dispatchers.IO) { db.toggleFavourite(channel.id) }
+            Toast.makeText(this@PlayerActivity, if (added) "Added to favourites" else "Removed from favourites", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openOptions() {
+        val channel = channels.getOrNull(position) ?: return
+        showOptions(this, channel.name, listOf(
+            Option("Add or remove favourite") { toggleFavourite() },
+            Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
+            Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
+        ))
     }
 
     /** 0: back to the channel watched before this one. */
@@ -350,12 +381,22 @@ class PlayerActivity : AppCompatActivity() {
             val digit = NumberEntry.digitOf(event.keyCode)
             if (digit >= 0) { numberEntry.digit(digit); return true }
             when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { playChannel(position - 1); return true }
-                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> { playChannel(position + 1); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { playChannel(position - 1); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { playChannel(position + 1); return true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     channels.getOrNull(position)?.let { showProgramme(it) }
                     showOverlay()
                 }
+            }
+            // The other keys are whatever is set in Settings > Remote keys.
+            when (KeyMapStore.get(this).resolve(KeyContext.PLAYER, event.keyCode)) {
+                KeyAction.CHANNEL_UP -> { playChannel(position - 1); return true }
+                KeyAction.CHANNEL_DOWN -> { playChannel(position + 1); return true }
+                KeyAction.PLAYER_RECALL -> { recall(); return true }
+                KeyAction.INFO -> { channels.getOrNull(position)?.let { showProgramme(it) }; showOverlay(); return true }
+                KeyAction.PLAYER_FAVOURITE -> { toggleFavourite(); return true }
+                KeyAction.PLAYER_OPTIONS -> { openOptions(); return true }
+                else -> {}
             }
         }
         return super.dispatchKeyEvent(event)
@@ -364,6 +405,20 @@ class PlayerActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_POSITION, position)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Leaving with Back: give the live stream back to the screen underneath, which keeps playing it in its mini player.
+        val exo = player
+        val channel = channels.getOrNull(position)
+        if (isFinishing && currentLive && exo != null && channel != null) {
+            binding.playerView.removeCallbacks(retryPlayback)
+            exo.removeListener(playerListener)
+            binding.playerView.player = null
+            player = null
+            SharedStream.offer(exo, channel)
+        }
     }
 
     override fun onStop() {
