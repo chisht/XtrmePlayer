@@ -547,7 +547,15 @@ class MainActivity : AppCompatActivity() {
     private fun focusGroups() {
         val index = categories.indexOfFirst { it.id == categoryId }.coerceAtLeast(0)
         binding.categories.scrollToPosition(index)
-        binding.categories.post { binding.categories.findViewHolderForAdapterPosition(index)?.itemView?.requestFocus() }
+        // The group list was hidden a moment ago, so its rows may not be laid out yet. Keep trying until the row exists,
+        // otherwise focus stays behind and the next Down press moves through the (hidden) channel list instead.
+        var tries = 0
+        fun attempt() {
+            val row = binding.categories.findViewHolderForAdapterPosition(index)?.itemView
+            if (row != null && row.requestFocus()) return
+            if (++tries < 20) binding.categories.postDelayed(::attempt, 50) else binding.categories.requestFocus()
+        }
+        binding.categories.post(::attempt)
     }
 
     private fun changeGroup(step: Int) {
