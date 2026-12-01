@@ -44,6 +44,11 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         binding = ActivityGuideBinding.inflate(layoutInflater)
         setContentView(binding.root)
         mini = MiniPlayer(this, binding.guideMini, binding.guideMiniHint)
+        // The picture is 16:9 and as wide as its column allows.
+        binding.guideMiniFrame.addOnLayoutChangeListener { frame, _, _, _, _, _, _, _, _ ->
+            val height = frame.width * 9 / 16
+            if (height > 0 && frame.layoutParams.height != height) { frame.layoutParams.height = height; frame.post { frame.requestLayout() } }
+        }
         // Back from full screen on another channel (channel up/down there): put the cursor on the channel that is playing.
         mini.onAdopted = { channel -> binding.grid.selectChannel(channel.id) }
         binding.close.setOnClickListener { finish() }
