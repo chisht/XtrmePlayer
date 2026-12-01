@@ -8,7 +8,8 @@ data class Credentials(
     val server: String = "",
     val username: String = "",
     val password: String = "",
-    val userAgent: String = DEFAULT_USER_AGENT,
+    /** Blank means automatic: the app names itself, e.g. "XtrmePlayer/0.3.17 (Android 14)" (see [UserAgent]). */
+    val userAgent: String = "",
     /** "xtream" (server, username, password) or "m3u" (server is the playlist link; [epgUrl] is an optional XMLTV guide link). */
     val type: String = TYPE_XTREAM,
     val epgUrl: String = "",
@@ -17,7 +18,8 @@ data class Credentials(
     val configured get() = server.isNotBlank() && (isPlaylist || username.isNotBlank())
 
     companion object {
-        const val DEFAULT_USER_AGENT = "TiviMate/5.3.3 (Android 12)"
+        /** What earlier versions sent by default (it posed as another player). Treated as automatic and replaced. */
+        const val LEGACY_USER_AGENT = "TiviMate/5.3.3 (Android 12)"
         const val TYPE_XTREAM = "xtream"
         const val TYPE_M3U = "m3u"
     }
@@ -45,13 +47,18 @@ class CredentialStore(context: Context) {
 
     // ---- providers: a list kept in the encrypted store, one of them active. Older installs hold a single login in
     // plain keys; it becomes "Provider 1" (which keeps the original database file) the first time the list is read.
-    fun all(): List<Provider> {
+    fun all(): List<Provider> = readAll().map { p ->
+        // An automatic User-Agent is worked out now, so it always names the version and Android release that are running.
+        p.copy(credentials = p.credentials.copy(userAgent = UserAgent.resolve(appContext, p.credentials.userAgent)))
+    }
+
+    private fun readAll(): List<Provider> {
         val stored = encrypted.getString("providers", null)
         if (stored != null) return parseProviders(stored)
         val legacy = Credentials(
             encrypted.getString("server", "") ?: "", encrypted.getString("username", "") ?: "",
             encrypted.getString("password", "") ?: "",
-            encrypted.getString("user_agent", Credentials.DEFAULT_USER_AGENT)?.ifBlank { Credentials.DEFAULT_USER_AGENT } ?: Credentials.DEFAULT_USER_AGENT,
+            encrypted.getString("user_agent", "") ?: "",
         )
         if (!legacy.configured) return emptyList()
         val list = listOf(Provider("1", "Provider 1", legacy))
@@ -74,7 +81,7 @@ class CredentialStore(context: Context) {
     /** Saves the login of the active provider (creating the first provider when there is none yet). */
     fun save(credentials: Credentials) {
         val clean = credentials.copy(server = credentials.server.trim(), username = credentials.username.trim(),
-            userAgent = credentials.userAgent.ifBlank { Credentials.DEFAULT_USER_AGENT })
+            userAgent = credentials.userAgent)
         val list = all()
         val current = active()
         if (current == null) {
@@ -89,7 +96,7 @@ class CredentialStore(context: Context) {
         val id = nextId().toString()
         val provider = Provider(id, name.trim().ifBlank { "Provider $id" }, credentials.copy(
             server = credentials.server.trim(), username = credentials.username.trim(),
-            userAgent = credentials.userAgent.ifBlank { Credentials.DEFAULT_USER_AGENT }))
+            userAgent = credentials.userAgent))
         write(all() + provider, nextId = id.toInt() + 1)
         return provider
     }
@@ -113,4 +120,20 @@ class CredentialStore(context: Context) {
 
     /** Signs out of the active provider. */
     fun clear() { active()?.let { remove(it.id) } }
+}
+
+/** The User-Agent the app sends. Some providers refuse Kodi's, so by default the app names itself, honestly. */
+object UserAgent {
+    fun default(context: Context): String {
+        val version = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName?.substringBefore(' ')
+        } catch (_: Exception) { null }
+        return "XtrmePlayer/${version?.takeIf { it.isNotBlank() } ?: "0"} (Android ${android.os.Build.VERSION.RELEASE})"
+    }
+
+    /** Blank, what older versions sent by default, or an earlier automatic value: all replaced by the current one. */
+    fun isAutomatic(userAgent: String) =
+        userAgent.isBlank() || userAgent == Credentials.LEGACY_USER_AGENT || userAgent.startsWith("XtrmePlayer/")
+
+    fun resolve(context: Context, userAgent: String) = if (isAutomatic(userAgent)) default(context) else userAgent
 }

@@ -5,7 +5,7 @@ An **alpha Android TV / Android phone IPTV player** for your own legitimate Xtre
 ## Current features
 
 - Xtream Codes account login and local catalogue storage
-- TiviMate-compatible User-Agent by default, configurable in Settings
+- The app names itself in the User-Agent by default (`XtrmePlayer/<version> (Android <release>)`), configurable in Settings
 - Android TV remote-friendly channel groups, favourites, and programme labels
 - Media3 live playback with channel up/down zapping
 - Movies, series, seasons and episode playback
@@ -72,7 +72,7 @@ Copy the APK to your Android TV/device using one of these methods:
 ## Set up your provider
 
 1. Enter the provider base URL (for example `http://host:port`), username, and password. A full M3U playlist URL is not required; the app removes `/get.php`, `/player_api.php`, and `/xmltv.php` if pasted.
-2. Leave the User-Agent at its TiviMate-compatible default: `TiviMate/5.3.3 (Android 12)`. Change it only if your provider requires another value.
+2. Leave the User-Agent at its default (the app's own name, version and your Android release). Change it only if your provider requires another value.
 3. Select **Save & connect**. Login is checked immediately, then the catalogue and EPG download starts.
 4. Keep the app open during the first download. A large catalogue or XMLTV guide can take several minutes. Return to **Live TV** after it finishes and press **Refresh** if the lists have not updated.
 5. If Android 13 or newer asks for notification permission, allow it to see download progress. Notifications are not required for scheduled updates, but they make progress and failures easier to observe.
