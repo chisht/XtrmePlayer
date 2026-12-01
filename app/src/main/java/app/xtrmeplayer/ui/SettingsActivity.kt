@@ -42,7 +42,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.hideAdult.isChecked = prefs.hideAdult
         binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
-        binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked }
+        binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
+        binding.previewDelay.scaleOnFocus(1.05f)
+        binding.previewDelay.setOnClickListener {
+            val steps = listOf(1, 2, 3, 5, 8, 10)
+            prefs.previewDelaySeconds = steps.firstOrNull { it > prefs.previewDelaySeconds } ?: steps.first()
+            showPreviewDelay(prefs)
+        }
+        showPreviewDelay(prefs)
         binding.resumeSwitch.isChecked = prefs.resumeLast
         binding.resumeSwitch.setOnCheckedChangeListener { _, checked -> prefs.resumeLast = checked }
         binding.save.setOnClickListener {
@@ -208,6 +215,11 @@ class SettingsActivity : AppCompatActivity() {
             binding.accountInfo.text = text
             binding.accountCheck.isEnabled = true
         }
+    }
+
+    private fun showPreviewDelay(prefs: AppPrefs) {
+        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)"
+        binding.previewDelay.isEnabled = prefs.previewOnFocus
     }
 
     private fun showHidden(prefs: AppPrefs) {

@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         showSchedule(channel)
         previewJob?.cancel()
         if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
-            previewJob = lifecycleScope.launch { delay(PREVIEW_WAIT_MS); mini.play(channel) }
+            previewJob = lifecycleScope.launch { delay(prefs.previewDelaySeconds * 1000L); mini.play(channel) }
         }
     }
 
@@ -474,9 +474,5 @@ class MainActivity : AppCompatActivity() {
         }
         // Run it in the background worker like the automatic update does, so only one update ever runs at a time.
         SyncWorker.refreshNow(this, replace = false)
-    }
-
-    private companion object {
-        const val PREVIEW_WAIT_MS = 2000L
     }
 }

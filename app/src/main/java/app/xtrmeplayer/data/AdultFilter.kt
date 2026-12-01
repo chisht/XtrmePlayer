@@ -46,6 +46,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("preview_on_focus", false)
         set(value) { prefs.edit().putBoolean("preview_on_focus", value).apply() }
 
+    /** How long the cursor rests on a channel before it starts playing in the mini player (when previewing is on). */
+    var previewDelaySeconds: Int
+        get() = prefs.getInt("preview_delay_seconds", 2).coerceIn(1, 15)
+        set(value) { prefs.edit().putInt("preview_delay_seconds", value.coerceIn(1, 15)).apply() }
+
     /** "Adapt to connection limit": only honoured once the connection test passed for the current server and login. */
     var adaptToLimit: Boolean
         get() = prefs.getBoolean("adapt_to_limit", false)
