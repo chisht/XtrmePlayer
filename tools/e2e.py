@@ -463,7 +463,7 @@ def run():
     screenshot("settings")
     info = reveal("syncInfo")
     status = info.get("text", "") if info is not None else ""
-    check("settings reports the guide: 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
+    check("settings reports the guide: 81 programmes and 3 matched channels (of 67)", "Guide: 81 programmes, 3 of 67 channels matched" in status, status)
     check("settings shows the problem report section", reveal("problemReport") is not None)
     # Android only updates an app in place when it is signed with the same key. The key in the repository must be
     # the one on the installed build, or every release would need an uninstall first.
