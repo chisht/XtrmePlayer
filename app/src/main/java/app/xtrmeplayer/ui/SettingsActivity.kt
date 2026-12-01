@@ -228,8 +228,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showPreviewDelay(prefs: AppPrefs) {
-        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)"
-        binding.previewDelay.isEnabled = prefs.previewOnFocus
+        // Always selectable (a greyed-out button cannot be reached with the remote); the label says when previewing is off.
+        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)" +
+            if (prefs.previewOnFocus) "" else "  \u00B7  preview is off, turn it on above"
     }
 
     private fun showHidden(prefs: AppPrefs) {
