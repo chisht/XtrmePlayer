@@ -100,7 +100,10 @@ class MainActivity : AppCompatActivity() {
         mini.onAdopted = { channel ->
             shownChannel = channel
             showSchedule(channel)
-            visibleChannels.indexOfFirst { it.id == channel.id }.takeIf { it >= 0 }?.let { lastItemPos = it }
+            visibleChannels.indexOfFirst { it.id == channel.id }.takeIf { it >= 0 }?.let {
+                lastItemPos = it
+                if (!groupsShown) restoreItemFocus() // the cursor follows the channel that is playing
+            }
         }
         startupPending = savedInstanceState == null && prefs.resumeLast
         if (savedInstanceState == null) syncTraktInBackground()

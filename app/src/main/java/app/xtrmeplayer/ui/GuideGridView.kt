@@ -205,6 +205,18 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
         return super.onKeyUp(keyCode, event)
     }
 
+    /** Moves the cursor to a channel's row, on the programme that is on now (coming back from full screen on another channel). */
+    fun selectChannel(channelId: String) {
+        val row = channels.indexOfFirst { it.id == channelId }
+        if (row < 0) return
+        selRow = row
+        selTime = System.currentTimeMillis()
+        ensureVisible()
+        loadVisibleRows()
+        reselect()
+        invalidate()
+    }
+
     /** Opens the context menu for the selected block (the Options key). */
     fun openOptions() {
         channels.getOrNull(selRow)?.let { listener?.onOptions(it, row(selRow).getOrNull(selIndex)) }

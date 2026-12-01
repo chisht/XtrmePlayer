@@ -44,6 +44,8 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         binding = ActivityGuideBinding.inflate(layoutInflater)
         setContentView(binding.root)
         mini = MiniPlayer(this, binding.guideMini, binding.guideMiniHint)
+        // Back from full screen on another channel (channel up/down there): put the cursor on the channel that is playing.
+        mini.onAdopted = { channel -> binding.grid.selectChannel(channel.id) }
         binding.close.setOnClickListener { finish() }
         binding.groupButton.scaleOnFocus(1.05f)
         binding.close.scaleOnFocus(1.05f)
