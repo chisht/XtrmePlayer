@@ -36,8 +36,10 @@ class FavouritesTest {
     }
 
     @Test fun removingAFavouriteTakesItOutOfTheGroup() {
-        db.toggleFavourite("10")
-        db.toggleFavourite("10")
+        assertEquals("nothing should be a favourite to start with", emptyList<String>(), db.channels("fav", favouritesOnly = true).map { it.id })
+        assertEquals("first press adds it", true, db.toggleFavourite("10"))
+        assertEquals(listOf("10"), db.channels("fav", favouritesOnly = true).map { it.id })
+        assertEquals("second press removes it", false, db.toggleFavourite("10"))
         assertEquals(emptyList<String>(), db.channels("fav", favouritesOnly = true).map { it.id })
     }
 }
