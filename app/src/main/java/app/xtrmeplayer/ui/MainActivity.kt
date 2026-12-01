@@ -65,6 +65,9 @@ class MainActivity : AppCompatActivity() {
     private val backToMenu = object : androidx.activity.OnBackPressedCallback(true) {
         override fun handleOnBackPressed() { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
     }
+    private var scheduleOpen = false
+    private var liveRow = 0
+    private val closeScheduleOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { hideScheduleList() } }
     private val closeGroupsOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { showChannels() } }
     private val numberEntry by lazy {
         NumberEntry.onMainThread(
@@ -96,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         // Back from a list goes to the tab row first; Back again leaves the app. (The group-list callback is added after this one, so it wins.)
         onBackPressedDispatcher.addCallback(this, backToMenu)
         onBackPressedDispatcher.addCallback(this, closeGroupsOnBack)
+        onBackPressedDispatcher.addCallback(this, closeScheduleOnBack)
         // The picture beside the list is 16:9 but kept to a little over a third of the panel's height, so the schedule below has room.
         binding.livePanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val room = binding.livePanel.width - binding.livePanel.paddingLeft - binding.livePanel.paddingRight
@@ -383,6 +387,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** The programme list of the highlighted channel, in place of the details box. Select on a past programme replays it. */
+    private fun showScheduleList() {
+        if (scheduleAdapter.itemCount == 0) { Toast.makeText(this, "No programme list for this channel", Toast.LENGTH_SHORT).show(); return }
+        scheduleOpen = true
+        closeScheduleOnBack.isEnabled = true
+        binding.liveDetail.visibility = View.GONE
+        binding.liveSchedule.visibility = View.VISIBLE
+        binding.liveSchedule.scrollToPosition(liveRow)
+        var tries = 0
+        fun attempt() {
+            val row = binding.liveSchedule.findViewHolderForAdapterPosition(liveRow)?.itemView
+            if (row != null && row.requestFocus()) return
+            if (++tries < 20) binding.liveSchedule.postDelayed(::attempt, 50)
+        }
+        binding.liveSchedule.post(::attempt)
+    }
+
+    private fun hideScheduleList() {
+        scheduleOpen = false
+        closeScheduleOnBack.isEnabled = false
+        binding.liveSchedule.visibility = View.GONE
+        binding.liveDetail.visibility = View.VISIBLE
+        restoreItemFocus()
+    }
+
     /** Bottom right of Live TV: the programme on now (or the next one) for the highlighted channel, and what follows it. */
     private fun showDetail(programmes: List<Programme>, now: Long) {
         val current = programmes.firstOrNull { it.start <= now && it.stop > now } ?: programmes.firstOrNull { it.start > now }
@@ -432,6 +461,7 @@ class MainActivity : AppCompatActivity() {
             scheduleAdapter.submitList(programmes) {
                 // Open on the programme that is on now, not at the oldest replay.
                 val live = programmes.indexOfFirst { it.start <= now && it.stop > now }
+                liveRow = live.coerceAtLeast(0)
                 if (live > 0) binding.liveSchedule.scrollToPosition(live)
             }
             binding.liveSub.text = if (programmes.isEmpty()) "No guide information for this channel" else "Select to watch"
@@ -477,6 +507,9 @@ class MainActivity : AppCompatActivity() {
             val focus = currentFocus
             // Further left than the group list is the tab menu; further right than the schedule are Search, Refresh and Settings.
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && isInside(focus, binding.categories)) return true // nothing further left; Back goes to the main menu
+            // Right from the channel list opens its programme list (what aired, what is on, what is next); Left closes it.
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && !groupsShown && !scheduleOpen && focus != null && isInside(focus, binding.items)) { showScheduleList(); return true }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && scheduleOpen && focus != null && isInside(focus, binding.liveSchedule)) { hideScheduleList(); return true }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) return true // nothing further right
         }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
