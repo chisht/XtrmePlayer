@@ -21,15 +21,19 @@ fun AppCompatActivity.playCatchup(channel: Channel, programme: Programme, releas
     lifecycleScope.launch {
         val credentials = CredentialStore(this@playCatchup).load()
         val prefs = AppPrefs(this@playCatchup)
-        val zone = withContext(Dispatchers.IO) {
-            var id = prefs.serverTimezone
-            if (id.isBlank()) {
-                id = try { XtreamClient(credentials).serverTimezone() } catch (_: Exception) { "" }
-                if (id.isNotBlank()) prefs.serverTimezone = id
+        val client = XtreamClient(credentials)
+        // Best: the provider's own listing says what its clock read at the start. Otherwise work it out from its time zone.
+        val startText = withContext(Dispatchers.IO) {
+            client.catchupStart(channel.id, programme.start) ?: run {
+                var id = prefs.serverTimezone
+                if (id.isBlank()) {
+                    id = try { client.serverTimezone() } catch (_: Exception) { "" }
+                    if (id.isNotBlank()) prefs.serverTimezone = id
+                }
+                Catchup.startString(programme.start, TimeZone.getTimeZone(id.ifBlank { "UTC" }))
             }
-            TimeZone.getTimeZone(id.ifBlank { "UTC" })
         }
-        val url = XtreamClient(credentials).timeshiftUrl(channel.id, programme.start, Catchup.minutes(programme), zone)
+        val url = client.timeshiftUrl(channel.id, startText, Catchup.minutes(programme, Catchup.PAD_MINUTES))
         release()
         startActivity(PlayerActivity.episodeIntent(this@playCatchup, url, "${channel.name}  ·  ${programme.title}"))
     }

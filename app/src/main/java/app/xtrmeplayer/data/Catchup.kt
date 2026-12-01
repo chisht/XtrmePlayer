@@ -21,7 +21,17 @@ object Catchup {
         return programme.start in from..now
     }
 
-    fun minutes(programme: Programme): Int = Math.ceil((programme.stop - programme.start) / 60_000.0).toInt().coerceAtLeast(1)
+    /** Extra minutes asked for after the scheduled end, because programmes often overrun (the Kodi add-on pads by 5 too). */
+    const val PAD_MINUTES = 5
+
+    fun minutes(programme: Programme, pad: Int = 0): Int =
+        (Math.ceil((programme.stop - programme.start) / 60_000.0).toInt() + pad).coerceAtLeast(1)
+
+    private val listingTime = Regex("""^(\d{4}-\d{2}-\d{2})[ :](\d{2})[:\-](\d{2})""")
+
+    /** The provider's own listing time ("2026-12-01 21:30:00" or "2026-12-01:21-30") in the archive URL format, or null. */
+    fun normaliseStart(text: String): String? =
+        listingTime.find(text.trim())?.destructured?.let { (day, hour, minute) -> "$day:$hour-$minute" }
 
     /** The provider's start-time format, in the provider's own time zone: 2026-12-01:21-30. */
     fun startString(start: Long, zone: TimeZone): String =
