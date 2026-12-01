@@ -335,7 +335,7 @@ class MainActivity : AppCompatActivity() {
             }
             val url = XtreamClient(CredentialStore(this@MainActivity).load()).timeshiftUrl(channel.id, programme.start, Catchup.minutes(programme), zone)
             mini.release() // hand the connection to the full-screen player
-            startActivity(PlayerActivity.episodeIntent(url, "${channel.name}  ·  ${programme.title}"))
+            startActivity(PlayerActivity.episodeIntent(this@MainActivity, url, "${channel.name}  ·  ${programme.title}"))
         }
     }
 
