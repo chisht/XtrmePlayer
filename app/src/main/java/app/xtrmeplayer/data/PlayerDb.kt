@@ -6,7 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 3) {
+class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 4) {
     // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
     // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
     private val writeLock = Any()
@@ -28,6 +28,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         db.execSQL("CREATE TABLE epg_names${EPG_NAMES_SCHEMA}")
         db.execSQL("CREATE TABLE favourites(channel_id TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)")
+        db.execSQL(WATCH_SCHEMA)
         createIndexes(db)
     }
 
@@ -44,6 +45,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
             }
         }
         if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS epg_names${EPG_NAMES_SCHEMA}")
+        if (oldVersion < 4) db.execSQL(WATCH_SCHEMA)
     }
 
     private fun createIndexes(db: SQLiteDatabase) {
@@ -268,6 +270,44 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         if (it.moveToFirst()) it.getLong(0) else 0
     }
 
+    // ------------------------------------------------------------------ watch tracking (kept across catalogue refreshes)
+
+    /** Saves how far a movie or episode has played. Finishing it marks it watched. */
+    fun saveWatch(key: String, title: String, positionMs: Long, durationMs: Long, seriesId: String = "") = synchronized(writeLock) {
+        val done = WatchProgress.finished(positionMs, durationMs)
+        writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO watch(key,title,position_ms,duration_ms,watched,updated,series_id) VALUES (?,?,?,?,?,?,?)",
+            arrayOf(key, title, if (done) 0L else positionMs, durationMs, if (done) 1 else 0, System.currentTimeMillis(), seriesId),
+        )
+    }
+
+    fun setWatched(key: String, title: String, watched: Boolean, seriesId: String = "") = synchronized(writeLock) {
+        if (!watched) { writableDatabase.execSQL("DELETE FROM watch WHERE key=?", arrayOf(key)); return@synchronized }
+        writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO watch(key,title,position_ms,duration_ms,watched,updated,series_id) VALUES (?,?,0,0,1,?,?)",
+            arrayOf(key, title, System.currentTimeMillis(), seriesId),
+        )
+    }
+
+    fun watch(key: String): WatchState? = readableDatabase.rawQuery(
+        "SELECT key,title,position_ms,duration_ms,watched,updated,series_id FROM watch WHERE key=?", arrayOf(key),
+    ).use { if (it.moveToFirst()) it.watchState() else null }
+
+    /** Everything remembered for one kind ("movie" or "episode"), by item id. */
+    fun watchMap(kind: String): Map<String, WatchState> = readableDatabase.rawQuery(
+        "SELECT key,title,position_ms,duration_ms,watched,updated,series_id FROM watch WHERE key LIKE ?", arrayOf("$kind:%"),
+    ).use { c -> c.map { it.watchState() }.associateBy { it.key.substringAfter(':') } }
+
+    /** Ids to show under "Continue watching", newest first: movie ids, or series ids for episodes in progress. */
+    fun continueIds(kind: String, limit: Int = 60): List<String> {
+        val movies = kind == "movies"
+        val rows = readableDatabase.rawQuery(
+            "SELECT key,series_id FROM watch WHERE watched=0 AND position_ms>=30000 AND key LIKE ? ORDER BY updated DESC LIMIT ?",
+            arrayOf(if (movies) "movie:%" else "episode:%", (limit * 4).toString()),
+        ).use { c -> c.map { it.string(0) to it.string(1) } }
+        return rows.map { (key, series) -> if (movies) key.substringAfter(':') else series }.filter { it.isNotBlank() }.distinct().take(limit)
+    }
+
     fun lastSync(): Long = readableDatabase.rawQuery("SELECT value FROM meta WHERE key='last_sync'", null).use {
         if (it.moveToFirst()) it.string(0).toLongOrNull() ?: 0 else 0
     }
@@ -278,6 +318,7 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
     }
 
     companion object {
+        const val WATCH_SCHEMA = "CREATE TABLE IF NOT EXISTS watch(key TEXT PRIMARY KEY,title TEXT,position_ms INTEGER,duration_ms INTEGER,watched INTEGER DEFAULT 0,updated INTEGER,series_id TEXT DEFAULT '')"
         const val MEDIA_LIST_LIMIT = 2000
         @Volatile private var instance: PlayerDb? = null
         fun get(context: Context) = instance ?: synchronized(this) {
@@ -307,6 +348,7 @@ private fun Cursor.media(table: String) = MediaItem(
     position = int(if (table == "movies") 7 else 6),
     adult = int(if (table == "movies") 8 else 7) != 0,
 )
+private fun Cursor.watchState() = WatchState(string(0), string(1), getLong(2), getLong(3), getInt(4) != 0, getLong(5), string(6))
 private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), string(3), string(4))
 
 /** Normalises a channel name for guide matching: "UK | BBC One HD" and "BBC One" both become "bbcone". */
