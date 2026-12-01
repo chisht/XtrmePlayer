@@ -12,8 +12,11 @@ android {
         applicationId = "app.xtrmeplayer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        // Every CI build gets its own number and the commit it was built from, so Settings shows which build is installed.
+        val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+        val ciSha = System.getenv("GITHUB_SHA")?.take(7)
+        versionCode = if (ciRun != null) 1000 + ciRun else 3
+        versionName = if (ciRun != null && ciSha != null) "0.3.$ciRun ($ciSha)" else "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
