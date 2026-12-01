@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  * then by channel name) and, when that has nothing, asks the provider for the channel's own listing,
  * a few at a time, caching the answer so scrolling a long list stays light.
  */
-class EpgRepository private constructor(context: Context) {
+class EpgRepository private constructor(context: Context, val dbFile: String) {
     private val appContext = context.applicationContext
     private val db = PlayerDb.get(appContext)
     private val remote = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
@@ -92,8 +92,10 @@ class EpgRepository private constructor(context: Context) {
     companion object {
         private const val TTL_MS = 10 * 60_000L
         @Volatile private var instance: EpgRepository? = null
-        fun get(context: Context): EpgRepository = instance ?: synchronized(this) {
-            instance ?: EpgRepository(context).also { instance = it }
+        fun get(context: Context): EpgRepository {
+            val file = ProviderState.dbFile(context)
+            instance?.takeIf { it.dbFile == file }?.let { return it }
+            return synchronized(this) { instance?.takeIf { it.dbFile == file } ?: EpgRepository(context, file).also { instance = it } }
         }
     }
 }

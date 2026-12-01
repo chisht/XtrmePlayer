@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.Credentials
+import app.xtrmeplayer.data.ProviderSwitch
 import app.xtrmeplayer.data.SyncManager
 import app.xtrmeplayer.databinding.ActivitySetupBinding
 import app.xtrmeplayer.net.XtreamClient
@@ -16,13 +17,16 @@ import kotlinx.coroutines.launch
 class SetupActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySetupBinding
     private val store by lazy { CredentialStore(this) }
+    private var addMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (store.load().configured) { openMain(); return }
+        addMode = intent.getBooleanExtra(EXTRA_ADD, false)
+        if (!addMode && store.load().configured) { openMain(); return }
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.userAgent.setText(Credentials.DEFAULT_USER_AGENT)
+        if (addMode) binding.providerNameLayout.visibility = View.VISIBLE
         binding.connect.setOnClickListener { connect() }
     }
 
@@ -41,6 +45,14 @@ class SetupActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 XtreamClient(credentials).account()
+                if (addMode) {
+                    // A new provider joins the list and becomes the active one; its channels download in the background.
+                    val provider = store.add(binding.providerName.text.toString(), credentials)
+                    SyncWorker.schedule(this@SetupActivity)
+                    ProviderSwitch.activate(this@SetupActivity, provider.id) // also starts its first download
+                    finish()
+                    return@launch
+                }
                 store.save(credentials)
                 SyncWorker.schedule(this@SetupActivity)
                 SyncWorker.refreshNow(this@SetupActivity)
@@ -56,5 +68,10 @@ class SetupActivity : AppCompatActivity() {
     private fun openMain() {
         startActivity(Intent(this, HubActivity::class.java).putExtra(HubActivity.EXTRA_FIRST_START, true))
         finish()
+    }
+
+    companion object {
+        const val EXTRA_ADD = "add_provider"
+        fun addIntent(context: android.content.Context) = Intent(context, SetupActivity::class.java).putExtra(EXTRA_ADD, true)
     }
 }

@@ -37,24 +37,74 @@ class CredentialStore(context: Context) {
         }
     }
 
-    fun load() = Credentials(
-        server = encrypted.getString("server", "") ?: "",
-        username = encrypted.getString("username", "") ?: "",
-        password = encrypted.getString("password", "") ?: "",
-        userAgent = encrypted.getString("user_agent", Credentials.DEFAULT_USER_AGENT)
-            ?.ifBlank { Credentials.DEFAULT_USER_AGENT } ?: Credentials.DEFAULT_USER_AGENT,
-    )
+    // ---- providers: a list kept in the encrypted store, one of them active. Older installs hold a single login in
+    // plain keys; it becomes "Provider 1" (which keeps the original database file) the first time the list is read.
+    fun all(): List<Provider> {
+        val stored = encrypted.getString("providers", null)
+        if (stored != null) return parseProviders(stored)
+        val legacy = Credentials(
+            encrypted.getString("server", "") ?: "", encrypted.getString("username", "") ?: "",
+            encrypted.getString("password", "") ?: "",
+            encrypted.getString("user_agent", Credentials.DEFAULT_USER_AGENT)?.ifBlank { Credentials.DEFAULT_USER_AGENT } ?: Credentials.DEFAULT_USER_AGENT,
+        )
+        if (!legacy.configured) return emptyList()
+        val list = listOf(Provider("1", "Provider 1", legacy))
+        write(list, nextId = 2)
+        ProviderState.setActive(appContext, "1")
+        encrypted.edit().remove("server").remove("username").remove("password").remove("user_agent").apply()
+        return list
+    }
 
+    private fun write(list: List<Provider>, nextId: Int = nextId()) {
+        encrypted.edit().putString("providers", providersJson(list)).putInt("next_id", nextId).apply()
+    }
+
+    private fun nextId() = encrypted.getInt("next_id", 1)
+
+    fun active(): Provider? = all().let { list -> list.firstOrNull { it.id == ProviderState.activeId(appContext) } ?: list.firstOrNull() }
+
+    fun load() = active()?.credentials ?: Credentials()
+
+    /** Saves the login of the active provider (creating the first provider when there is none yet). */
     fun save(credentials: Credentials) {
-        encrypted.edit()
-            .putString("server", credentials.server.trim())
-            .putString("username", credentials.username.trim())
-            .putString("password", credentials.password)
-            .putString("user_agent", credentials.userAgent.ifBlank { Credentials.DEFAULT_USER_AGENT })
-            .apply()
+        val clean = credentials.copy(server = credentials.server.trim(), username = credentials.username.trim(),
+            userAgent = credentials.userAgent.ifBlank { Credentials.DEFAULT_USER_AGENT })
+        val list = all()
+        val current = active()
+        if (current == null) {
+            val id = nextId().toString()
+            write(list + Provider(id, "Provider $id", clean), nextId = id.toInt() + 1)
+            ProviderState.setActive(appContext, id)
+        } else write(list.map { if (it.id == current.id) it.copy(credentials = clean) else it })
     }
 
-    fun clear() {
-        encrypted.edit().clear().apply()
+    /** Adds a provider without switching to it. */
+    fun add(name: String, credentials: Credentials): Provider {
+        val id = nextId().toString()
+        val provider = Provider(id, name.trim().ifBlank { "Provider $id" }, credentials.copy(
+            server = credentials.server.trim(), username = credentials.username.trim(),
+            userAgent = credentials.userAgent.ifBlank { Credentials.DEFAULT_USER_AGENT }))
+        write(all() + provider, nextId = id.toInt() + 1)
+        return provider
     }
+
+    fun setActive(id: String) = ProviderState.setActive(appContext, id)
+
+    fun rename(id: String, name: String) {
+        if (name.isBlank()) return
+        write(all().map { if (it.id == id) it.copy(name = name.trim()) else it })
+    }
+
+    /** Removes a provider and its saved channels. Returns the providers that remain. */
+    fun remove(id: String): List<Provider> {
+        val removed = all().firstOrNull { it.id == id }
+        val rest = all().filterNot { it.id == id }
+        write(rest)
+        removed?.let { appContext.deleteDatabase(it.dbFile) }
+        if (ProviderState.activeId(appContext) == id) rest.firstOrNull()?.let { ProviderState.setActive(appContext, it.id) }
+        return rest
+    }
+
+    /** Signs out of the active provider. */
+    fun clear() { active()?.let { remove(it.id) } }
 }

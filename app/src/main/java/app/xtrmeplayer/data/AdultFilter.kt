@@ -36,7 +36,10 @@ object AdultFilter {
 }
 
 class AppPrefs(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    /** Settings that belong to one provider (last channel, hidden groups, ...) are kept apart for each. */
+    private fun s(key: String) = ProviderState.scoped(appContext, key)
     var hideAdult: Boolean
         get() = prefs.getBoolean("hide_adult", true)
         set(value) { prefs.edit().putBoolean("hide_adult", value).apply() }
@@ -63,11 +66,11 @@ class AppPrefs(context: Context) {
 
     /** The last two non-adult channels watched, for "start on the last channel" and 0 = recall. */
     var lastChannelId: String
-        get() = prefs.getString("last_channel", "")!!
-        private set(value) { prefs.edit().putString("last_channel", value).apply() }
+        get() = prefs.getString(s("last_channel"), "")!!
+        private set(value) { prefs.edit().putString(s("last_channel"), value).apply() }
     var previousChannelId: String
-        get() = prefs.getString("previous_channel", "")!!
-        private set(value) { prefs.edit().putString("previous_channel", value).apply() }
+        get() = prefs.getString(s("previous_channel"), "")!!
+        private set(value) { prefs.edit().putString(s("previous_channel"), value).apply() }
 
     /** Adult channels are never remembered, so they cannot become the startup channel or the recall target. */
     fun noteChannel(channel: Channel) {
@@ -78,8 +81,8 @@ class AppPrefs(context: Context) {
 
     /** The group the last channel was played from, so the app opens in that group and not in All channels. */
     var lastGroupId: String
-        get() = prefs.getString("last_group", "")!!
-        set(value) { prefs.edit().putString("last_group", value).apply() }
+        get() = prefs.getString(s("last_group"), "")!!
+        set(value) { prefs.edit().putString(s("last_group"), value).apply() }
 
     /** Where the app opens: "menu" (the main menu), "live" (Live TV) or "last" (the section used last). */
     var startIn: String
@@ -98,13 +101,13 @@ class AppPrefs(context: Context) {
 
     /** The provider's time zone, remembered because its archive URLs are written in it. */
     var serverTimezone: String
-        get() = prefs.getString("server_timezone", "")!!
-        set(value) { prefs.edit().putString("server_timezone", value).apply() }
+        get() = prefs.getString(s("server_timezone"), "")!!
+        set(value) { prefs.edit().putString(s("server_timezone"), value).apply() }
 
     /** The provider's guide download only works over plain HTTP/1.1 (HTTP/2 gets reset), learned from an earlier update. */
     var guideHttp1: Boolean
-        get() = prefs.getBoolean("guide_http1", true) // HTTP/1.1 first, like the Kodi add-on: some providers reset HTTP/2 streams
-        set(value) { prefs.edit().putBoolean("guide_http1", value).apply() }
+        get() = prefs.getBoolean(s("guide_http1"), true) // HTTP/1.1 first, like the Kodi add-on: some providers reset HTTP/2 streams
+        set(value) { prefs.edit().putBoolean(s("guide_http1"), value).apply() }
 
     /** How much of a movie or episode is loaded ahead (live TV is not affected). */
     var vodBuffer: BufferMode
@@ -121,11 +124,11 @@ class AppPrefs(context: Context) {
 
     /** Channels and groups hidden from the context menu. Undone from Settings. */
     var hiddenChannels: Set<String>
-        get() = prefs.getStringSet("hidden_channels", emptySet())!!.toSet()
-        set(value) { prefs.edit().putStringSet("hidden_channels", value).apply() }
+        get() = prefs.getStringSet(s("hidden_channels"), emptySet())!!.toSet()
+        set(value) { prefs.edit().putStringSet(s("hidden_channels"), value).apply() }
     var hiddenGroups: Set<String>
-        get() = prefs.getStringSet("hidden_groups", emptySet())!!.toSet()
-        set(value) { prefs.edit().putStringSet("hidden_groups", value).apply() }
+        get() = prefs.getStringSet(s("hidden_groups"), emptySet())!!.toSet()
+        set(value) { prefs.edit().putStringSet(s("hidden_groups"), value).apply() }
 
     /** Earlier searches, newest first, kept separately for each kind of search ("all" and "guide"). */
     fun searches(kind: String): List<String> = prefs.getString("search_$kind", "")!!.split('\n').filter { it.isNotBlank() }

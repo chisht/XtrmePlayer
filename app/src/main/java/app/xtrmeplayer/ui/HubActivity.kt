@@ -39,6 +39,8 @@ class HubActivity : AppCompatActivity() {
         }
         binding.hubSettings.scaleOnFocus(1.06f)
         binding.hubSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        binding.hubProvider.scaleOnFocus(1.06f)
+        binding.hubProvider.setOnClickListener { showProviderPicker(this) }
         binding.hubLive.requestFocus()
         // Only the first time after the app starts: go straight to Live TV or the last section if that is what was chosen.
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_FIRST_START, false)) {
@@ -51,6 +53,10 @@ class HubActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The provider tile only exists when there is more than one provider to choose from.
+        val providers = app.xtrmeplayer.data.CredentialStore(this).all()
+        binding.hubProvider.visibility = if (providers.size > 1) View.VISIBLE else View.GONE
+        providers.firstOrNull { it.id == app.xtrmeplayer.data.ProviderState.activeId(this) }?.let { binding.hubProvider.text = "Provider\n${it.name}" }
         lifecycleScope.launch {
             binding.hubStatus.text = withContext(Dispatchers.IO) {
                 val db = PlayerDb.get(this@HubActivity)

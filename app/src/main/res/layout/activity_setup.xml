@@ -9,6 +9,9 @@
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="28dp" android:text="Your account is stored privately on this device. No provider content is included." android:textColor="@color/text_muted" android:textSize="11sp" />
             </LinearLayout>
             <LinearLayout android:layout_width="460dp" android:layout_height="wrap_content" android:layout_marginStart="36dp" android:orientation="vertical">
+                <com.google.android.material.textfield.TextInputLayout android:id="@+id/providerNameLayout" android:visibility="gone" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="8dp" android:hint="Name for this provider" app:hintTextColor="@color/text_secondary" app:boxStrokeColor="@color/accent">
+                    <com.google.android.material.textfield.TextInputEditText android:id="@+id/providerName" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:inputType="text" android:textColor="@color/text_primary" />
+                </com.google.android.material.textfield.TextInputLayout>
                 <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/server" app:hintTextColor="@color/text_secondary" app:boxStrokeColor="@color/accent">
                     <com.google.android.material.textfield.TextInputEditText android:id="@+id/server" android:layout_width="match_parent" android:layout_height="wrap_content" android:singleLine="true" android:inputType="textUri" android:textColor="@color/text_primary" android:nextFocusDown="@id/username" />
                 </com.google.android.material.textfield.TextInputLayout>

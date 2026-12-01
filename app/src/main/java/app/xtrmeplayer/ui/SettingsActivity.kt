@@ -69,9 +69,13 @@ class SettingsActivity : AppCompatActivity() {
             SyncWorker.schedule(this); SyncWorker.refreshNow(this, replace = loginChanged)
             Toast.makeText(this, "Saved. Refresh queued.", Toast.LENGTH_SHORT).show(); finish()
         }
+        binding.providers.setOnClickListener { startActivity(Intent(this, ProvidersActivity::class.java)) }
         binding.signOut.setOnClickListener {
-            store.clear()
-            startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            // Signs out of the provider in use; with others saved, the app carries on with the first of them.
+            val current = store.active()
+            val rest = if (current != null) store.remove(current.id) else emptyList()
+            if (rest.isNotEmpty()) app.xtrmeplayer.data.ProviderSwitch.activate(this, rest.first().id)
+            else startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         showStartIn(prefs)
         binding.startIn.setOnClickListener {

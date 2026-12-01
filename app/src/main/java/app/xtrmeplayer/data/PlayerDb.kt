@@ -6,7 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context, "player.db", null, 4) {
+class PlayerDb private constructor(context: Context, val fileName: String) : SQLiteOpenHelper(context, fileName, null, 4) {
     // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
     // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
     private val writeLock = Any()
@@ -324,8 +324,13 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
         const val WATCH_SCHEMA = "CREATE TABLE IF NOT EXISTS watch(key TEXT PRIMARY KEY,title TEXT,position_ms INTEGER,duration_ms INTEGER,watched INTEGER DEFAULT 0,updated INTEGER,series_id TEXT DEFAULT '')"
         const val MEDIA_LIST_LIMIT = 2000
         @Volatile private var instance: PlayerDb? = null
-        fun get(context: Context) = instance ?: synchronized(this) {
-            instance ?: PlayerDb(context.applicationContext).also { instance = it }
+        /** The database of the active provider; each provider has its own file. Switching provider switches the file. */
+        fun get(context: Context): PlayerDb {
+            val file = ProviderState.dbFile(context)
+            instance?.takeIf { it.fileName == file }?.let { return it }
+            return synchronized(this) {
+                instance?.takeIf { it.fileName == file } ?: PlayerDb(context.applicationContext, file).also { instance = it }
+            }
         }
 
         const val EPG_NAMES_SCHEMA = "(name TEXT PRIMARY KEY,channel TEXT)"
