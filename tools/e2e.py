@@ -107,17 +107,19 @@ def describe(limit=70):
 
 
 def reveal(rid_, tries=6, text=None):
-    """Find an element, scrolling the page up until it comes into view (off-screen nodes are not in the dump)."""
+    """Find an element, scrolling the page until it comes into view (off-screen nodes are not in the dump).
+    Scrolls down first, then back up, so it works wherever the page was left."""
     w, h = screen_size()
-    for _ in range(tries):
-        root = dump()
-        n = find(root, rid_)
-        if n is None and text is not None:
-            n = find(root, text=text)
-        if n is not None:
-            return n
-        shell("input", "swipe", str(w // 2), str(int(h * .75)), str(w // 2), str(int(h * .25)), "300")
-        time.sleep(0.6)
+    for start, end in ((.75, .25), (.25, .75)):
+        for _ in range(tries):
+            root = dump()
+            n = find(root, rid_)
+            if n is None and text is not None:
+                n = find(root, text=text)
+            if n is not None:
+                return n
+            shell("input", "swipe", str(w // 2), str(int(h * start)), str(w // 2), str(int(h * end)), "300")
+            time.sleep(0.6)
     return None
 
 
