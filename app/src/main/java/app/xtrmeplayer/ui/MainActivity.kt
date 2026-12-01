@@ -234,6 +234,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateTabLabel() {
         val name = categories.firstOrNull { it.id == categoryId }?.name?.take(24)
         binding.tabLive.text = if (mode == "live" && !name.isNullOrBlank()) "${getString(R.string.live_tv)}  \u00B7  $name" else getString(R.string.live_tv)
+        // The top bar says where you are: the section and, in Live TV, the group.
+        val section = when (mode) { "movies" -> getString(R.string.movies); "series" -> getString(R.string.series); else -> getString(R.string.live_tv) }
+        binding.sectionLabel.text = if (mode == "live" && !name.isNullOrBlank()) "$section  \u00B7  $name" else section
     }
 
     private fun selectCategory(value: String) {
