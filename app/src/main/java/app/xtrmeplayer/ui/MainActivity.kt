@@ -180,6 +180,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (mode == "live") mini.adoptReturned() // the stream the full-screen player gave back
         markTab()
         loadData()
     }

@@ -79,18 +79,36 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         hint.visibility = View.GONE
     }
 
-    /** Back on this screen: take the stream the full-screen player gave back, else start the remembered channel again. */
+    /** True from handing the stream to the full-screen player until it comes back (or turns out not to). */
+    private var handedOff = false
+
+    /**
+     * The screen is visible again (onStart). Start the remembered channel, unless its stream is out with the full-screen
+     * player: that one is taken back in [adoptReturned]. Starting a second stream here, before the first was handed back,
+     * made the same channel play twice.
+     */
     fun resume() {
-        SharedStream.takeAny()?.let { (exo, shown) ->
+        if (handedOff) return
+        channel?.let { if (player == null) play(it) }
+    }
+
+    /**
+     * The screen is fully resumed (onResume), which is always after the full-screen player has paused and offered its
+     * stream back. Take it; if it never came back (the player was closed another way), start the channel again.
+     */
+    fun adoptReturned() {
+        if (!handedOff) return
+        handedOff = false
+        val back = SharedStream.takeAny()
+        if (back != null) {
+            val (exo, shown) = back
             starting?.cancel()
             channel = shown
             retries = 0
             attach(exo)
             hint.visibility = View.GONE
             onAdopted?.invoke(shown)
-            return
-        }
-        channel?.let { if (player == null) play(it) }
+        } else channel?.let { if (player == null) play(it) }
     }
 
     /** Going full screen: pass the running stream on. It keeps playing; only the window it is drawn in changes. */
@@ -103,6 +121,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         exo.removeListener(listener)
         view.player = null
         player = null
+        handedOff = true
         SharedStream.offer(exo, shown)
     }
 
@@ -118,6 +137,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
     /** Free the connection and forget the channel (leaving Live TV). */
     fun forget() {
         release()
+        handedOff = false
         channel = null
         hint.setText(DEFAULT_HINT)
         hint.visibility = View.VISIBLE

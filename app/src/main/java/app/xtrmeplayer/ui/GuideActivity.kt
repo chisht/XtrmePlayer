@@ -80,6 +80,11 @@ class GuideActivity : AppCompatActivity(), GuideGridView.Listener {
         mini.resume()
     }
 
+    override fun onResume() {
+        super.onResume()
+        mini.adoptReturned() // the stream the full-screen player gave back
+    }
+
     override fun onStop() {
         super.onStop()
         previewJob?.cancel()
