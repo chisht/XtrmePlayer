@@ -25,6 +25,8 @@ class SeriesActivity : AppCompatActivity() {
     private val db by lazy { PlayerDb.get(this) }
     private val seriesId by lazy { intent.getStringExtra(EXTRA_ID).orEmpty() }
     private val episodes = mutableListOf<Episode>()
+    private var watch = mapOf<String, app.xtrmeplayer.data.WatchState>()
+    private lateinit var adapter: Adapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,7 +35,7 @@ class SeriesActivity : AppCompatActivity() {
         binding.title.text = intent.getStringExtra(EXTRA_NAME)
         binding.close.setOnClickListener { finish() }
         binding.episodes.layoutManager = LinearLayoutManager(this)
-        val adapter = Adapter()
+        adapter = Adapter()
         binding.episodes.adapter = adapter
         lifecycleScope.launch {
             binding.status.text = "Loading episodes…"
@@ -48,19 +50,58 @@ class SeriesActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshWatch()
+    }
+
+    /** Reloads what has been watched and redraws only the episodes that changed, so focus stays put. */
+    private fun refreshWatch() {
+        lifecycleScope.launch {
+            val new = withContext(Dispatchers.IO) { db.watchMap("episode") }
+            val old = watch
+            watch = new
+            episodes.forEachIndexed { index, e -> if (old[e.id] != new[e.id]) adapter.notifyItemChanged(index) }
+        }
+    }
+
+    private fun episodeOptions(episode: Episode) {
+        val key = "episode:${episode.id}"
+        val state = watch[episode.id]
+        val label = "S${episode.season} E${episode.number}  ${episode.title}"
+        val options = mutableListOf<Option>()
+        if (app.xtrmeplayer.data.WatchProgress.inProgress(state)) options += Option("Start over") {
+            lifecycleScope.launch { withContext(Dispatchers.IO) { db.setWatched(key, label, false) }; play(episode) }
+        }
+        val watched = state?.watched == true
+        options += Option(if (watched) "Mark as unwatched" else "Mark as watched") {
+            lifecycleScope.launch { withContext(Dispatchers.IO) { db.setWatched(key, label, !watched, seriesId) }; refreshWatch() }
+        }
+        showOptions(this, label, options)
+    }
+
+    private fun play(episode: Episode) {
+        val client = XtreamClient(CredentialStore(this).load())
+        startActivity(PlayerActivity.episodeIntent(this, client.episodeUrl(episode.id, episode.extension), "S${episode.season} E${episode.number}  ${episode.title}", "episode:${episode.id}", seriesId))
+    }
+
     inner class Adapter : RecyclerView.Adapter<Adapter.Holder>() {
         inner class Holder(val binding: RowEpisodeBinding) : RecyclerView.ViewHolder(binding.root)
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(RowEpisodeBinding.inflate(LayoutInflater.from(parent.context), parent, false))
         override fun getItemCount() = episodes.size
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val episode = episodes[position]
-            holder.binding.title.text = "S${episode.season} E${episode.number}  ${episode.title}"
+            val state = watch[episode.id]
+            val mark = when {
+                state?.watched == true -> "\u2713 "
+                app.xtrmeplayer.data.WatchProgress.inProgress(state) -> "\u25B6 ${app.xtrmeplayer.data.WatchProgress.clock(state!!.positionMs)}  "
+                else -> ""
+            }
+            holder.binding.title.text = mark + "S${episode.season} E${episode.number}  ${episode.title}"
             holder.binding.description.text = episode.plot.ifBlank { "Play episode" }
             holder.binding.image.load(episode.image) { placeholder(app.xtrmeplayer.R.drawable.poster_placeholder); error(app.xtrmeplayer.R.drawable.poster_placeholder) }
-            holder.itemView.setOnClickListener {
-                val client = XtreamClient(CredentialStore(this@SeriesActivity).load())
-                startActivity(PlayerActivity.episodeIntent(this@SeriesActivity, client.episodeUrl(episode.id, episode.extension), episode.title))
-            }
+            holder.itemView.setOnClickListener { play(episode) }
+            holder.itemView.onOptions { episodeOptions(episode) }
         }
     }
 

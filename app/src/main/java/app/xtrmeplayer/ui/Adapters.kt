@@ -100,6 +100,14 @@ class ChannelAdapter(
     private companion object { const val PAYLOAD_EPG = "epg" }
 }
 
+/** Marks for the movies grid: a tick when watched, a play mark when partly watched. */
+private fun watchMark(state: app.xtrmeplayer.data.WatchState?): String = when {
+    state == null -> ""
+    state.watched -> "\u2713 "
+    app.xtrmeplayer.data.WatchProgress.inProgress(state) -> "\u25B6 "
+    else -> ""
+}
+
 class MediaAdapter(
     private val onClick: (MediaItem) -> Unit,
     private val onOptions: (MediaItem) -> Unit = {},
@@ -107,13 +115,24 @@ class MediaAdapter(
 ) : ListAdapter<MediaItem, MediaAdapter.Holder>(diff<MediaItem>(
     { a, b -> a.id == b.id }, { a, b -> a == b },
 )) {
+    /** What has been watched, by movie id. */
+    var watch: Map<String, app.xtrmeplayer.data.WatchState> = emptyMap()
+        private set
+
+    /** Updates the marks, redrawing only the rows that changed (so focus stays where it is). */
+    fun setWatch(new: Map<String, app.xtrmeplayer.data.WatchState>) {
+        val old = watch
+        watch = new
+        currentList.forEachIndexed { index, item -> if (old[item.id] != new[item.id]) notifyItemChanged(index) }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         Holder(RowMediaBinding.inflate(LayoutInflater.from(parent.context), parent, false))
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
         holder.itemView.scaleOnFocus(1.06f) { _, focused -> if (focused) holder.bindingAdapterPosition.takeIf { it >= 0 }?.let { onFocused?.invoke(it) } }
         holder.itemView.onOptions { onOptions(item) }
-        holder.binding.title.text = item.name
+        holder.binding.title.text = watchMark(watch[item.id]) + item.name
         holder.binding.image.load(item.image) { placeholder(R.drawable.poster_placeholder); error(R.drawable.poster_placeholder); crossfade(true) }
         holder.itemView.setOnClickListener { onClick(item) }
     }

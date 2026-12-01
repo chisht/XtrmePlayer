@@ -20,6 +20,7 @@ import app.xtrmeplayer.data.EpgRepository
 import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.Programme
+import app.xtrmeplayer.data.WatchProgress
 import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
@@ -146,6 +147,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateEmptyState(empty: Boolean) {
         binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
+        if (categoryId == "continue") { binding.emptyState.text = "Nothing in progress. Start a movie or episode and it will appear here."; return }
         binding.emptyState.text = if (syncRunning) "Loading your channels. The first download takes a few minutes and nothing can be browsed until the channel list is saved. After that you can watch while the TV guide finishes."
         else "Nothing here yet. Press Refresh to download your channels."
     }
@@ -178,11 +180,15 @@ class MainActivity : AppCompatActivity() {
             val (loadedCategories, lastSync) = withContext(Dispatchers.IO) {
                 db.categories(if (mode == "movies") "vod" else mode, prefs.hideAdult) to db.lastSync()
             }
+            val hasContinue = mode != "live" && withContext(Dispatchers.IO) { db.continueIds(mode).isNotEmpty() }
             categories = buildList {
                 if (mode == "live") {
                     add(Category("*", getString(R.string.all_channels), -2))
                     add(Category("fav", getString(R.string.favourites), -1))
-                } else add(Category("*", "All", -1))
+                } else {
+                    add(Category("*", "All", -1))
+                    if (hasContinue) add(Category("continue", "Continue watching", -3))
+                }
                 val hidden = prefs.hiddenGroups
                 addAll(loadedCategories.filterNot { prefs.groupKey(kind(), it.id) in hidden })
             }
@@ -227,10 +233,15 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 setLivePanel(false)
-                val media = withContext(Dispatchers.IO) { db.media(mode, categoryId, prefs.hideAdult) }
+                val (media, watched) = withContext(Dispatchers.IO) {
+                    val list = if (categoryId == "continue") db.continueIds(mode).mapNotNull { db.mediaItem(mode, it) }
+                    else db.media(mode, categoryId, prefs.hideAdult)
+                    list to (if (mode == "movies") db.watchMap("movie") else emptyMap<String, app.xtrmeplayer.data.WatchState>())
+                }
                 binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
                 binding.items.adapter = mediaAdapter
                 mediaAdapter.submitList(media)
+                mediaAdapter.setWatch(watched)
                 updateEmptyState(media.isEmpty())
             }
         }
@@ -406,10 +417,25 @@ class MainActivity : AppCompatActivity() {
         showOptions(this, group.name, options)
     }
 
-    private fun mediaOptions(item: MediaItem) = showOptions(this, item.name, listOf(
-        Option(if (mode == "series") "Open" else "Play") { openMedia(item) },
-        Option("Other versions") { startActivity(SearchActivity.intent(this, ChannelName.base(item.name))) },
-    ))
+    private fun mediaOptions(item: MediaItem) {
+        val options = mutableListOf(Option(if (mode == "series") "Open" else "Play") { openMedia(item) })
+        if (mode == "movies") {
+            val key = "movie:${item.id}"
+            val state = mediaAdapter.watch[item.id]
+            if (WatchProgress.inProgress(state)) options += Option("Start over") {
+                lifecycleScope.launch { withContext(Dispatchers.IO) { db.setWatched(key, item.name, false) }; openMedia(item) }
+            }
+            val watched = state?.watched == true
+            options += Option(if (watched) "Mark as unwatched" else "Mark as watched") {
+                lifecycleScope.launch {
+                    val map = withContext(Dispatchers.IO) { db.setWatched(key, item.name, !watched); db.watchMap("movie") }
+                    mediaAdapter.setWatch(map)
+                }
+            }
+        }
+        options += Option("Other versions") { startActivity(SearchActivity.intent(this, ChannelName.base(item.name))) }
+        showOptions(this, item.name, options)
+    }
 
     private fun toggleFavourite(channel: Channel) {
         lifecycleScope.launch {

@@ -17,6 +17,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.WatchProgress
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.PlayerDb
@@ -47,6 +48,14 @@ class PlayerActivity : AppCompatActivity() {
     private var currentLive = false
     private var retries = 0
     private var epgJob: Job? = null
+    // Watch tracking for movies and episodes (not live TV, not catch-up replays).
+    private var watchKey: String? = null
+    private var watchTitle = ""
+    private var watchSeries = ""
+    private var startPositionMs = 0L
+    private val saveTick = object : Runnable {
+        override fun run() { saveWatch(); binding.playerView.postDelayed(this, 15_000) }
+    }
     private val retryPlayback = Runnable { player?.let { it.prepare(); it.playWhenReady = true } }
     private val numberEntry by lazy {
         NumberEntry.onMainThread(
@@ -88,9 +97,16 @@ class PlayerActivity : AppCompatActivity() {
             playChannel(position)
         } else {
             var title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+            watchKey = intent.getStringExtra(EXTRA_WATCH_KEY)
+            watchSeries = intent.getStringExtra(EXTRA_SERIES_ID).orEmpty()
             val url = intent.getStringExtra(EXTRA_EPISODE_URL) ?: intent.getStringExtra(EXTRA_MOVIE)?.let { id ->
-                withContext(Dispatchers.IO) { db.mediaItem("movies", id) }?.let { title = it.name; client.movieUrl(it.id, it.extension) }
+                withContext(Dispatchers.IO) { db.mediaItem("movies", id) }?.let { watchKey = "movie:${it.id}"; title = it.name; client.movieUrl(it.id, it.extension) }
             }
+            watchTitle = title
+            // Pick up where it stopped.
+            val saved = watchKey?.let { key -> withContext(Dispatchers.IO) { db.watch(key) } }
+            startPositionMs = WatchProgress.resumePoint(saved)
+            if (startPositionMs > 0) Toast.makeText(this, "Resuming from ${WatchProgress.clock(startPositionMs)}", Toast.LENGTH_SHORT).show()
             binding.playerView.findViewById<android.widget.TextView>(R.id.barTitle)?.text = title
             if (url == null) { finish(); return }
             ensurePlayer()
@@ -120,7 +136,10 @@ class PlayerActivity : AppCompatActivity() {
                 exo.addListener(object : Player.Listener {
                     override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
                     override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
-                    override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) retries = 0 }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_READY) retries = 0
+                        if (state == Player.STATE_ENDED) saveWatch()
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         // Live streams drop now and then; try again a few times before bothering the user.
                         if (currentLive && retries < MAX_RETRIES) {
@@ -232,9 +251,23 @@ class PlayerActivity : AppCompatActivity() {
             .setMimeType(if (live) MimeTypes.VIDEO_MP2T else null)
             .build()
         val exo = ensurePlayer()
-        exo.setMediaItem(item)
+        if (!live && startPositionMs > 0) exo.setMediaItem(item, startPositionMs) else exo.setMediaItem(item)
         exo.prepare()
         exo.playWhenReady = true
+        binding.playerView.removeCallbacks(saveTick)
+        if (!live && watchKey != null) binding.playerView.postDelayed(saveTick, 15_000)
+    }
+
+    /** Remembers how far the movie or episode has played, so it resumes there and shows as watched when finished. */
+    private fun saveWatch() {
+        val key = watchKey ?: return
+        val p = player ?: return
+        if (currentLive) return
+        val duration = p.duration.takeIf { it > 0 } ?: return
+        val position = p.currentPosition
+        startPositionMs = if (WatchProgress.finished(position, duration)) 0 else position
+        val title = watchTitle; val series = watchSeries
+        lifecycleScope.launch(Dispatchers.IO) { db.saveWatch(key, title, position, duration, series) }
     }
 
     private var seekStreak = 0
@@ -293,6 +326,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        saveWatch()
+        binding.playerView.removeCallbacks(saveTick)
         binding.playerView.removeCallbacks(retryPlayback)
         binding.playerView.player = null
         player?.release()
@@ -308,11 +343,15 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_MOVIE = "movie"
         const val EXTRA_EPISODE_URL = "episode_url"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_WATCH_KEY = "watch_key"
+        const val EXTRA_SERIES_ID = "series_id"
         fun channelIntent(context: Context, id: String, categoryId: String = "*", favouritesOnly: Boolean = false) =
             Intent(context, PlayerActivity::class.java)
                 .putExtra(EXTRA_CHANNEL, id).putExtra(EXTRA_CATEGORY, categoryId).putExtra(EXTRA_FAVOURITES, favouritesOnly)
         fun mediaIntent(context: Context, id: String) = Intent(context, PlayerActivity::class.java).putExtra(EXTRA_MOVIE, id)
-        fun episodeIntent(context: Context, url: String, title: String) = Intent(context, PlayerActivity::class.java)
-            .putExtra(EXTRA_EPISODE_URL, url).putExtra(EXTRA_TITLE, title)
+        fun episodeIntent(context: Context, url: String, title: String, watchKey: String? = null, seriesId: String = "") =
+            Intent(context, PlayerActivity::class.java)
+                .putExtra(EXTRA_EPISODE_URL, url).putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_WATCH_KEY, watchKey).putExtra(EXTRA_SERIES_ID, seriesId)
     }
 }
