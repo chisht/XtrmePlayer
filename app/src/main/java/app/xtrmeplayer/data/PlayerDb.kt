@@ -135,7 +135,8 @@ class PlayerDb private constructor(context: Context) : SQLiteOpenHelper(context,
     fun channels(categoryId: String? = null, favouritesOnly: Boolean = false, hideAdult: Boolean = false): List<Channel> {
         val where = mutableListOf<String>()
         val args = mutableListOf<String>()
-        if (!categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
+        // The Favourites group is not a provider category ("fav"), so it must not also filter on one.
+        if (!favouritesOnly && !categoryId.isNullOrBlank() && categoryId != "*") { where += "c.category_id=?"; args += categoryId }
         if (favouritesOnly) where += "EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id)"
         val sql = "SELECT c.*,EXISTS(SELECT 1 FROM favourites f WHERE f.channel_id=c.id) FROM channels c" +
             (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) + " ORDER BY c.pos"
