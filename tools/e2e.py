@@ -381,8 +381,8 @@ def run():
         key(123)  # move to end
         shell("input", "keyevent", *(["67"] * 24))  # backspace
 
-    root, _ = wait_for("home", lambda r: find(r, "search"), 15)
-    tap(find(root, "search"))
+    root, _ = wait_for("home", lambda r: find(r, "tabSearch"), 15)
+    tap(find(root, "tabSearch"))
     root, _ = wait_for("search screen", lambda r: find(r, "query"), 15)
     check("search screen opens", root is not None)
     tap(find(root, "query"))

@@ -81,6 +81,12 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         showHidden(prefs)
+        binding.refreshNow.scaleOnFocus(1.05f)
+        binding.refreshNow.setOnClickListener {
+            // The same background update as the automatic one, so only one ever runs at a time.
+            SyncWorker.refreshNow(this, replace = false)
+            Toast.makeText(this, "Update started. Its progress shows at the top of the home screen.", Toast.LENGTH_LONG).show()
+        }
         binding.accountCheck.setOnClickListener { checkAccount() }
         setupTrakt()
         if (credentials.configured) checkAccount()

@@ -56,7 +56,7 @@ class KeysActivity : AppCompatActivity() {
         keys.forEach { key -> options += Option("Remove ${keyName(key)}") { save(map().remove(action, key)) } }
         if (keys.size > 1) options += Option("Remove all keys") { save(map().clear(action)) }
         options += Option("Reset to the built-in keys") { save(map().reset(action)) }
-        showOptions(this, action.label, options)
+        showOptions(this, action.label, options, withSettings = false)
     }
 
     /** Waits for one key press. Back cancels; keys needed to move around cannot be used. */

@@ -8,11 +8,13 @@ import androidx.appcompat.app.AlertDialog
 class Option(val label: String, val action: () -> Unit)
 
 /** The context menu opened by holding OK or pressing Menu. Back closes it; focus starts on the first entry. */
-fun showOptions(context: Context, title: String, options: List<Option>) {
+fun showOptions(context: Context, title: String, options: List<Option>, withSettings: Boolean = true) {
     if (options.isEmpty()) return
+    // Settings is the last entry of every menu.
+    val all = if (withSettings) options + Option("Settings") { context.startActivity(android.content.Intent(context, SettingsActivity::class.java)) } else options
     AlertDialog.Builder(context)
         .setTitle(title)
-        .setItems(options.map { it.label }.toTypedArray()) { _, which -> options[which].action() }
+        .setItems(all.map { it.label }.toTypedArray()) { _, which -> all[which].action() }
         .show()
 }
 

@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
     private val backToMenu = object : androidx.activity.OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             val focus = currentFocus
-            val onMenu = focus != null && (isInside(focus, binding.nav) || focus.id == R.id.search || focus.id == R.id.refresh || focus.id == R.id.settings)
+            val onMenu = focus != null && (isInside(focus, binding.nav) || focus.id == R.id.settings)
             if (onMenu) { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             else pills[currentTab].requestFocus()
         }
@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
             onRecall = ::recallChannel,
         )
     }
-    private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries) }
+    private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries, binding.tabSearch) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,14 +127,13 @@ class MainActivity : AppCompatActivity() {
         binding.categories.adapter = categoryAdapter
         binding.items.layoutManager = LinearLayoutManager(this)
         binding.items.adapter = channelAdapter
-        binding.refresh.setOnClickListener { refresh() }
-        binding.search.setOnClickListener { startActivity(SearchActivity.intent(this)) }
         binding.settings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         pills.forEachIndexed { index, pill ->
             pill.scaleOnFocus(1.06f)
             pill.setOnClickListener {
                 when (index) {
                     1 -> openGuide()
+                    4 -> startActivity(SearchActivity.intent(this))
                     else -> {
                         // Live TV tab while already in Live TV: show or hide the group list.
                         if (index == 0 && mode == "live") { if (groupsShown) showChannels() else showGroups() }
@@ -143,7 +142,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        binding.refresh.scaleOnFocus(1.06f); binding.settings.scaleOnFocus(1.06f); binding.search.scaleOnFocus(1.06f)
+        binding.settings.scaleOnFocus(1.06f)
         markTab()
         WorkManager.getInstance(this).getWorkInfosForUniqueWorkLiveData(SyncWorker.MANUAL).observe(this) { infos ->
             val info = infos?.firstOrNull() ?: return@observe
@@ -163,7 +162,6 @@ class MainActivity : AppCompatActivity() {
     private fun setSyncing(on: Boolean, stage: String = "") {
         syncRunning = on
         binding.syncProgress.visibility = if (on) View.VISIBLE else View.GONE
-        binding.refresh.setText(if (on) R.string.updating_button else R.string.refresh)
         if (on) { binding.status.visibility = View.VISIBLE; binding.status.text = stage }
     }
 
@@ -338,7 +336,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun guardFocus() {
         binding.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
-            if (old == null && new != null && lastItemPos >= 0 && new.id in setOf(R.id.search, R.id.refresh, R.id.settings)) {
+            if (old == null && new != null && lastItemPos >= 0 && new.id == R.id.settings) {
                 binding.items.post {
                     val pos = lastItemPos.coerceAtMost((binding.items.adapter?.itemCount ?: 1) - 1)
                     binding.items.scrollToPosition(pos)
@@ -419,7 +417,7 @@ class MainActivity : AppCompatActivity() {
             val focus = currentFocus
             // Further left than the group list is the tab menu; further right than the schedule are Search, Refresh and Settings.
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && focus != null && isInside(focus, binding.categories)) { pills[currentTab].requestFocus(); return true }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) { binding.search.requestFocus(); return true }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) { binding.settings.requestFocus(); return true }
         }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus
@@ -628,14 +626,5 @@ class MainActivity : AppCompatActivity() {
     private fun openMedia(item: MediaItem) {
         if (mode == "series") startActivity(SeriesActivity.intent(this, item.id, item.name))
         else startActivity(PlayerActivity.mediaIntent(this, item.id))
-    }
-
-    private fun refresh() {
-        if (syncRunning) {
-            Toast.makeText(this, "Already updating - progress is shown at the top", Toast.LENGTH_SHORT).show()
-            return
-        }
-        // Run it in the background worker like the automatic update does, so only one update ever runs at a time.
-        SyncWorker.refreshNow(this, replace = false)
     }
 }
