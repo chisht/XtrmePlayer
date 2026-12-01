@@ -41,6 +41,14 @@ class XmlTvFilterTest {
         assertEquals(2L, db.programmeCount())
     }
 
+    @Test fun keepsThreeDaysOfPastProgrammesForCatchup() {
+        val xml = """<tv><channel id="a"><display-name>A</display-name></channel>
+            ${programme("a", -60 * 24 * 2, "Two days ago")}${programme("a", -60 * 24 * 4, "Four days ago")}
+        </tv>"""
+        val kept = XmlTvImporter(db).import(xml.byteInputStream(), now)
+        assertEquals(1, kept)
+    }
+
     @Test fun importsMoreThanOneChunkAndReportsProgress() {
         val body = (0 until 12_000).joinToString("") { programme("a", it % 600, "P$it") }
         val seen = mutableListOf<Int>()

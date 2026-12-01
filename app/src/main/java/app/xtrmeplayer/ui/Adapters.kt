@@ -124,6 +124,8 @@ class MediaAdapter(
 class ProgrammeAdapter(private val onClick: (Programme) -> Unit, private val onOptions: ((Programme) -> Unit)? = null) : ListAdapter<Programme, ProgrammeAdapter.Holder>(diff<Programme>(
     { a, b -> a.start == b.start && a.channelId == b.channelId }, { a, b -> a == b },
 )) {
+    /** Programmes that started at or after this can be replayed from the provider's archive (Long.MAX_VALUE: none). */
+    var replayFrom: Long = Long.MAX_VALUE
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         Holder(RowProgrammeBinding.inflate(LayoutInflater.from(parent.context), parent, false)).also { it.itemView.scaleOnFocus(1.02f) }
     override fun onBindViewHolder(holder: Holder, position: Int) {
@@ -135,7 +137,9 @@ class ProgrammeAdapter(private val onClick: (Programme) -> Unit, private val onO
         b.title.text = p.title
         b.description.text = p.description
         b.description.visibility = if (p.description.isBlank()) View.GONE else View.VISIBLE
-        b.nowBadge.visibility = if (live) View.VISIBLE else View.GONE
+        val replay = !live && p.start <= now && p.start >= replayFrom
+        b.nowBadge.text = if (replay) "REPLAY" else "NOW"
+        b.nowBadge.visibility = if (live || replay) View.VISIBLE else View.GONE
         b.progress.visibility = if (live) View.VISIBLE else View.GONE
         b.progress.progress = progressPercent(p, now)
         holder.itemView.isSelected = live
