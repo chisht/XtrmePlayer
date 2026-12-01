@@ -34,13 +34,16 @@ object ProviderState {
 object ProviderSwitch {
     private const val STALE_MS = 12 * 3_600_000L
 
-    fun activate(context: Context, id: String) {
+    /** [chosenAtStart]: the switch was made from the "which provider?" question at app start, so carry on to the start screen. */
+    fun activate(context: Context, id: String, chosenAtStart: Boolean = false) {
         val app = context.applicationContext
         CredentialStore(app).setActive(id)
         // A provider that has not been updated for a while refreshes as soon as it is switched to.
         val last = try { PlayerDb.get(app).lastSync() } catch (_: Exception) { 0L }
         if (System.currentTimeMillis() - last > STALE_MS) SyncWorker.refreshNow(app)
-        context.startActivity(Intent(context, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        context.startActivity(Intent(context, HubActivity::class.java)
+            .putExtra(HubActivity.EXTRA_FIRST_START, chosenAtStart).putExtra(HubActivity.EXTRA_PROVIDER_CHOSEN, chosenAtStart)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
     }
 }
 

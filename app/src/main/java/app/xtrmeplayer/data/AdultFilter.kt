@@ -84,6 +84,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getString(s("last_group"), "")!!
         set(value) { prefs.edit().putString(s("last_group"), value).apply() }
 
+    /** With two or more providers: ask which one to use each time the app starts. */
+    var askProviderAtStart: Boolean
+        get() = prefs.getBoolean("ask_provider", false)
+        set(value) { prefs.edit().putBoolean("ask_provider", value).apply() }
+
     /** Where the app opens: "menu" (the main menu), "live" (Live TV) or "last" (the section used last). */
     var startIn: String
         get() = prefs.getString("start_in", "menu")!!

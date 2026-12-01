@@ -42,13 +42,31 @@ class HubActivity : AppCompatActivity() {
         binding.hubProvider.scaleOnFocus(1.06f)
         binding.hubProvider.setOnClickListener { showProviderPicker(this) }
         binding.hubLive.requestFocus()
-        // Only the first time after the app starts: go straight to Live TV or the last section if that is what was chosen.
+        // Only the first time after the app starts: ask which provider (if that is switched on and there are several), then
+        // go straight to Live TV or the last section if that is what was chosen.
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_FIRST_START, false)) {
-            when (prefs.startIn) {
-                "live" -> openSection("live")
-                "last" -> openSection(prefs.lastSection)
+            val proceed = {
+                when (prefs.startIn) {
+                    "live" -> openSection("live")
+                    "last" -> openSection(prefs.lastSection)
+                }
             }
+            val providers = app.xtrmeplayer.data.CredentialStore(this).all()
+            if (prefs.askProviderAtStart && providers.size > 1 && !intent.getBooleanExtra(EXTRA_PROVIDER_CHOSEN, false)) askProvider(providers, proceed)
+            else proceed()
         }
+    }
+
+    private fun askProvider(providers: List<app.xtrmeplayer.data.Provider>, proceed: () -> Unit) {
+        val active = app.xtrmeplayer.data.ProviderState.activeId(this)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Which provider?")
+            .setItems(providers.map { (if (it.id == active) "\u2713  " else "") + it.name }.toTypedArray()) { _, which ->
+                val picked = providers[which]
+                if (picked.id == active) proceed() else app.xtrmeplayer.data.ProviderSwitch.activate(this, picked.id, chosenAtStart = true)
+            }
+            .setOnCancelListener { proceed() } // Back keeps the provider that was in use
+            .show()
     }
 
     override fun onResume() {
@@ -78,6 +96,7 @@ class HubActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_FIRST_START = "first_start"
+        const val EXTRA_PROVIDER_CHOSEN = "provider_chosen"
 
         /** Show the main menu, closing every screen opened above it. */
         fun open(context: Context) {

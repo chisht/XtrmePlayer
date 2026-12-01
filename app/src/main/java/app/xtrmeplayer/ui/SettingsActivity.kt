@@ -77,6 +77,8 @@ class SettingsActivity : AppCompatActivity() {
             if (rest.isNotEmpty()) app.xtrmeplayer.data.ProviderSwitch.activate(this, rest.first().id)
             else startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
+        binding.askProvider.isChecked = prefs.askProviderAtStart
+        binding.askProvider.setOnCheckedChangeListener { _, checked -> prefs.askProviderAtStart = checked }
         showStartIn(prefs)
         binding.startIn.setOnClickListener {
             prefs.startIn = when (prefs.startIn) { "menu" -> "live"; "live" -> "last"; else -> "menu" }
