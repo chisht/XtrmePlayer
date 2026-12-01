@@ -14,52 +14,79 @@ import androidx.tvprovider.media.tv.WatchNextProgram
 // The TV provider's builder methods are the documented way to publish to Continue Watching, but lint flags them as library-internal.
 @android.annotation.SuppressLint("RestrictedApi")
 object WatchNext {
-    /** xtrmeplayer://watch/<provider>/<movie|series>/<id>?name=... */
-    fun link(providerId: String, kind: String, id: String, name: String = ""): Uri =
+    /** xtrmeplayer://watch/<provider>/<movie|series|episode>/<id>?name=...&series=<series id, for an episode> */
+    fun link(providerId: String, kind: String, id: String, name: String = "", seriesId: String = ""): Uri =
         Uri.Builder().scheme("xtrmeplayer").authority("watch").appendPath(providerId).appendPath(kind).appendPath(id)
-            .apply { if (name.isNotBlank()) appendQueryParameter("name", name) }.build()
+            .apply {
+                if (name.isNotBlank()) appendQueryParameter("name", name)
+                if (seriesId.isNotBlank()) appendQueryParameter("series", seriesId)
+            }.build()
 
-    /** (provider, kind, id, name) from a link made by [link], or null for anything else. */
+    /** (provider, kind, id, name, series id) from a link made by [link], or null for anything else. */
     fun parse(uri: Uri?): List<String>? {
         if (uri == null || uri.scheme != "xtrmeplayer" || uri.host != "watch") return null
         val parts = uri.pathSegments
-        if (parts.size != 3 || parts[1] !in setOf("movie", "series")) return null
-        return listOf(parts[0], parts[1], parts[2], uri.getQueryParameter("name").orEmpty())
+        if (parts.size != 3 || parts[1] !in setOf("movie", "series", "episode")) return null
+        return listOf(parts[0], parts[1], parts[2], uri.getQueryParameter("name").orEmpty(), uri.getQueryParameter("series").orEmpty())
     }
 
-    /** Called when playback of a movie or episode stops. [key] is the watch key ("movie:ID" or an episode key). */
+    /** Called when playback of a movie or episode stops. [key] is the watch key ("movie:ID" or "episode:ID"). */
     fun update(context: Context, key: String, title: String, position: Long, duration: Long, seriesId: String) {
         if (!AppPrefs(context).watchNext) return
         try {
             val provider = ProviderState.activeId(context)
             val db = PlayerDb.get(context)
-            val kind: String; val id: String; val image: String; val label: String
+            val finished = WatchProgress.finished(position, duration)
             if (key.startsWith("movie:")) {
-                kind = "movie"; id = key.removePrefix("movie:")
-                image = db.mediaItem("movies", id)?.image.orEmpty(); label = title
-            } else if (seriesId.isNotBlank()) {
-                kind = "series"; id = seriesId
-                val series = db.mediaItem("series", id)
-                image = series?.image.orEmpty(); label = series?.name?.ifBlank { title } ?: title
-            } else return
-            val internal = "$provider:$kind:$id"
-            remove(context, internal)
-            // A film that is nearly done (or barely started) is not worth a place in the row.
-            if (WatchProgress.finished(position, duration) || position < 60_000) return
-            val intent = Intent(Intent.ACTION_VIEW, link(provider, kind, id, label)).setPackage(context.packageName)
-            val program = WatchNextProgram.Builder()
-                .setType(if (kind == "movie") TvContractCompat.WatchNextPrograms.TYPE_MOVIE else TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE)
-                .setWatchNextType(TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
-                .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
-                .setTitle(label)
-                .setDurationMillis(duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                .setLastPlaybackPositionMillis(position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-                .setInternalProviderId(internal)
-                .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
-                .setIntent(intent)
-            if (image.startsWith("http")) program.setPosterArtUri(Uri.parse(image))
-            context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.build().toContentValues())
+                val id = key.removePrefix("movie:")
+                remove(context, "$provider:movie:$id")
+                // A film that is nearly done (or barely started) is not worth a place in the row.
+                if (finished || position < 60_000) return
+                publish(context, "$provider:movie:$id", TvContractCompat.WatchNextPrograms.TYPE_MOVIE, WATCH_NEXT_CONTINUE, title,
+                    db.mediaItem("movies", id)?.image.orEmpty(), position, duration, link(provider, "movie", id, title))
+            } else if (key.startsWith("episode:") && seriesId.isNotBlank()) {
+                val id = key.removePrefix("episode:")
+                val series = db.mediaItem("series", seriesId)
+                val show = series?.name.orEmpty()
+                val episodes = db.episodes(seriesId)
+                val index = episodes.indexOfFirst { it.id == id }
+                remove(context, "$provider:episode:$id")
+                if (finished) {
+                    // Done with this episode: offer the next one, from the start.
+                    val next = episodes.getOrNull(index + 1) ?: return
+                    publish(context, "$provider:episode:${next.id}", TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE, WATCH_NEXT_NEXT,
+                        "$show  S${next.season} E${next.number}  ${next.title}".trim(), series?.image.orEmpty(), 0, 0,
+                        link(provider, "episode", next.id, show, seriesId))
+                } else if (position >= 60_000) {
+                    publish(context, "$provider:episode:$id", TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE, WATCH_NEXT_CONTINUE,
+                        title.let { if (show.isBlank()) it else "$show  $it" }, series?.image.orEmpty(), position, duration,
+                        link(provider, "episode", id, show, seriesId))
+                }
+            }
         } catch (_: Exception) { }
+    }
+
+    private const val WATCH_NEXT_CONTINUE = 0
+    private const val WATCH_NEXT_NEXT = 1
+
+    private fun publish(context: Context, internalId: String, type: Int, watchNextType: Int, label: String, image: String,
+                        position: Long, duration: Long, uri: Uri) {
+        val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName)
+        val program = WatchNextProgram.Builder()
+            .setType(type)
+            .setWatchNextType(if (watchNextType == WATCH_NEXT_NEXT) TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_NEXT
+                else TvContractCompat.WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE)
+            .setLastEngagementTimeUtcMillis(System.currentTimeMillis())
+            .setTitle(label)
+            .setInternalProviderId(internalId)
+            .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+            .setIntent(intent)
+        if (duration > 0) {
+            program.setDurationMillis(duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            program.setLastPlaybackPositionMillis(position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        }
+        if (image.startsWith("http")) program.setPosterArtUri(Uri.parse(image))
+        context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.build().toContentValues())
     }
 
     private fun remove(context: Context, internalId: String) {

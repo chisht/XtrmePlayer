@@ -13,6 +13,7 @@ import app.xtrmeplayer.data.ConnectionGate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -132,6 +133,12 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         view.player = null
         player?.release()
         player = null
+    }
+
+    /** The screen is going away for good: stop what is still pending so nothing runs against a closed screen. */
+    fun destroy() {
+        release()
+        scope.cancel()
     }
 
     /** Free the connection and forget the channel (leaving Live TV). */

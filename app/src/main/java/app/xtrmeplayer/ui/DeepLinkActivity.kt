@@ -16,9 +16,17 @@ class DeepLinkActivity : AppCompatActivity() {
             HubActivity.open(this)
         } else {
             if (ProviderState.activeId(this) != parts[0]) store.setActive(parts[0])
-            val (_, kind, id, name) = parts
+            val (_, kind, id, name, seriesId) = parts
             HubActivity.open(this) // so Back from the player lands on the main menu
-            startActivity(if (kind == "movie") PlayerActivity.mediaIntent(this, id) else SeriesActivity.intent(this, id, name))
+            val episode = if (kind == "episode") app.xtrmeplayer.data.PlayerDb.get(this).episodes(seriesId).firstOrNull { it.id == id } else null
+            startActivity(when {
+                kind == "movie" -> PlayerActivity.mediaIntent(this, id)
+                episode != null -> PlayerActivity.episodeIntent(
+                    this, app.xtrmeplayer.net.XtreamClient(store.load()).episodeUrl(episode.id, episode.extension),
+                    "S${episode.season} E${episode.number}  ${episode.title}", "episode:${episode.id}", seriesId, name, episode.season, episode.number,
+                )
+                else -> SeriesActivity.intent(this, if (kind == "series") id else seriesId.ifBlank { id }, name)
+            })
         }
         finish()
     }

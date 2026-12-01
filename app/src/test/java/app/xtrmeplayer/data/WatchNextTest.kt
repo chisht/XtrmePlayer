@@ -13,11 +13,16 @@ import org.robolectric.annotation.Config
 class WatchNextTest {
     @Test fun aLinkCarriesTheProviderTheKindAndTheId() {
         val parts = WatchNext.parse(WatchNext.link("2", "series", "77", "Beach Show"))
-        assertEquals(listOf("2", "series", "77", "Beach Show"), parts)
+        assertEquals(listOf("2", "series", "77", "Beach Show", ""), parts)
     }
 
     @Test fun aMovieLinkNeedsNoName() {
-        assertEquals(listOf("1", "movie", "555", ""), WatchNext.parse(WatchNext.link("1", "movie", "555")))
+        assertEquals(listOf("1", "movie", "555", "", ""), WatchNext.parse(WatchNext.link("1", "movie", "555")))
+    }
+
+    @Test fun anEpisodeLinkCarriesItsSeries() {
+        val parts = WatchNext.parse(WatchNext.link("1", "episode", "9001", "Beach Show", "77"))
+        assertEquals(listOf("1", "episode", "9001", "Beach Show", "77"), parts)
     }
 
     @Test fun otherLinksAreIgnored() {
