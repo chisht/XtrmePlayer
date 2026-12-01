@@ -414,10 +414,10 @@ def run():
           "pill: %s" % (pill.attrib if pill is not None else None))
     clear_query()
     shell("input", "text", "show")
-    root, _ = wait_for("programme hits", lambda r: find(r, "headerText", contains="On now") is not None, 25)
+    root, _ = wait_for("programme hits", lambda r: find(r, "resultTitle", contains="On now") is not None, 25)
     check("guide search lists programmes that are on now", root is not None, "; ".join(texts())[:300])
-    check("guide search lists programmes coming up", root is not None and find(root, "headerText", contains="Coming up") is not None or
-          any("Coming up" in t for t in texts()))
+    check("guide search lists programmes coming up (the Future section)", root is not None and find(root, "resultTitle", contains="Future") is not None or
+          any("Future" in t for t in texts()))
     screenshot("search-guide")
     hide_keyboard()
     key(4)
