@@ -86,6 +86,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getString("server_timezone", "")!!
         set(value) { prefs.edit().putString("server_timezone", value).apply() }
 
+    /** The provider's guide download only works over plain HTTP/1.1 (HTTP/2 gets reset), learned from an earlier update. */
+    var guideHttp1: Boolean
+        get() = prefs.getBoolean("guide_http1", false)
+        set(value) { prefs.edit().putBoolean("guide_http1", value).apply() }
+
     /** Group ids repeat between live, movies and series, so a hidden group is stored as "kind:id". */
     fun groupKey(kind: String, id: String) = "$kind:$id"
 
@@ -112,4 +117,9 @@ class AppPrefs(context: Context) {
     }
 
     fun clearSearches(kind: String) { prefs.edit().remove("search_$kind").apply() }
+}
+
+/** Which connection type each guide download attempt uses: true is HTTP/1.1. Starts with what worked last time. */
+object GuideAttempts {
+    fun http1Flags(prefersHttp1: Boolean): List<Boolean> = if (prefersHttp1) listOf(true, false, true) else listOf(false, true, true)
 }

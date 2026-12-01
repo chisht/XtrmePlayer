@@ -24,3 +24,10 @@ class PreviewDelayTest {
         assertEquals(1, prefs.previewDelaySeconds)
     }
 }
+
+class GuideAttemptsTest {
+    @org.junit.Test fun startsWithWhatWorkedLastTime() {
+        org.junit.Assert.assertEquals(listOf(false, true, true), GuideAttempts.http1Flags(false))
+        org.junit.Assert.assertEquals(listOf(true, false, true), GuideAttempts.http1Flags(true))
+    }
+}

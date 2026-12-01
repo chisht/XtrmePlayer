@@ -80,9 +80,14 @@ class SyncManager(context: Context) {
             // Try again, then fall back to plain HTTP/1.1, which that server handles.
             val http1 = client.httpClient.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
             var status = ""
+            val prefs = AppPrefs(appContext)
+            // Start with whichever worked last time, so a provider that needs HTTP/1.1 is not tried over HTTP/2 first.
+            val http1Attempts = GuideAttempts.http1Flags(prefs.guideHttp1)
             for (attempt in 1..3) {
+                val useHttp1 = http1Attempts[attempt - 1]
                 try {
-                    status = download(if (attempt == 1) client.httpClient else http1)
+                    status = download(if (useHttp1) http1 else client.httpClient)
+                    if (prefs.guideHttp1 != useHttp1) prefs.guideHttp1 = useHttp1
                     break
                 } catch (e: Exception) {
                     CrashLog.note(appContext, "Guide update failed (attempt $attempt of 3)", e)
