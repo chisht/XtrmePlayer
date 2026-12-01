@@ -17,6 +17,21 @@ object ConnectionGate {
     }
 
     /**
+     * "Streams 1 of 2" for the full-screen bar, or null when the provider's count cannot be trusted (the connection
+     * test has not passed for this login) or is unknown. The count includes the stream being watched.
+     */
+    suspend fun streams(context: Context): String? {
+        val credentials = try { CredentialStore(context).load() } catch (_: Exception) { return null }
+        if (!credentials.configured || AppPrefs(context).connTestKey != key(credentials)) return null
+        return try {
+            val user = XtreamClient(credentials).account()["user_info"] as? JsonObject ?: return null
+            val active = user.value("active_cons").toIntOrNull() ?: return null
+            val max = user.value("max_connections").toIntOrNull() ?: return null
+            "Streams $active of $max" + if (active >= max) "  (limit reached)" else ""
+        } catch (_: Exception) { null }
+    }
+
+    /**
      * A message when every connection is already in use by something else, or null when it is fine to open a stream
      * (or when the setting is off or the count is unknown). [ownOpen]: our own preview stream is already counted.
      */
