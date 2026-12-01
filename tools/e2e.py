@@ -282,6 +282,11 @@ def run():
     shell("input", "dpad", "keyevent", "21", check=False)  # LEFT
     root, _ = wait_for("details again", lambda r: find(r, "detailTitle") is not None, 10)
     check("Left closes the programme list and shows the details again", root is not None, "; ".join(texts())[:250])
+    # ... and the cursor is back on the channel it came from (News One), not on a row level with the programme list.
+    time.sleep(1.5)
+    focused = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
+    names = [d.get("text", "") for d in focused.iter()] if focused is not None else []
+    check("closing the programme list returns the cursor to the channel it came from", "News One" in names, "focused row: %s" % names[:3])
 
     # ---------------------------------------------------------------- adult hiding (the add-on's rules)
     check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
