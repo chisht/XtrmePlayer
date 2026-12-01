@@ -1,6 +1,6 @@
 <resources>
     <!-- Colour skins: each one is applied over the base theme and replaces the colours. Midnight is the base. -->
-    <style name="Skin.Black">
+    <style name="Skin.Black" parent="">
         <item name="xpBackground">#000000</item>
         <item name="xpSurface">#0D0D0D</item>
         <item name="xpSurfaceAlt">#151515</item>
@@ -16,7 +16,7 @@
         <item name="xpProgramme">#151515</item>
         <item name="xpCurrentProgramme">#12304A</item>
     </style>
-    <style name="Skin.Ocean">
+    <style name="Skin.Ocean" parent="">
         <item name="xpBackground">#04141A</item>
         <item name="xpSurface">#0B232B</item>
         <item name="xpSurfaceAlt">#102D37</item>
@@ -32,7 +32,7 @@
         <item name="xpProgramme">#102D37</item>
         <item name="xpCurrentProgramme">#0F3B3B</item>
     </style>
-    <style name="Skin.Amber">
+    <style name="Skin.Amber" parent="">
         <item name="xpBackground">#100C06</item>
         <item name="xpSurface">#1B1409</item>
         <item name="xpSurfaceAlt">#251B0D</item>
@@ -48,7 +48,7 @@
         <item name="xpProgramme">#251B0D</item>
         <item name="xpCurrentProgramme">#3D2C0A</item>
     </style>
-    <style name="Skin.Violet">
+    <style name="Skin.Violet" parent="">
         <item name="xpBackground">#0C0916</item>
         <item name="xpSurface">#161026</item>
         <item name="xpSurfaceAlt">#1E1633</item>
