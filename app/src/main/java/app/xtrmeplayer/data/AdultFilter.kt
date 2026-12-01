@@ -91,6 +91,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("guide_http1", true) // HTTP/1.1 first, like the Kodi add-on: some providers reset HTTP/2 streams
         set(value) { prefs.edit().putBoolean("guide_http1", value).apply() }
 
+    /** How much of a movie or episode is loaded ahead (live TV is not affected). */
+    var vodBuffer: BufferMode
+        get() = BufferMode.from(prefs.getString("vod_buffer", null))
+        set(value) { prefs.edit().putString("vod_buffer", value.name).apply() }
+
     /** Animate the picture growing from the small window to full screen and back (a texture surface and a shared-element transition). */
     var smoothTransition: Boolean
         get() = prefs.getBoolean("smooth_transition", true)
