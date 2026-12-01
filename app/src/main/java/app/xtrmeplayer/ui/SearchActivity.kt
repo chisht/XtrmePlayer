@@ -77,10 +77,20 @@ class SearchActivity : AppCompatActivity() {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             val key = app.xtrmeplayer.data.KeyMapStore.get(this).resolve(app.xtrmeplayer.data.KeyContext.BROWSE, event.keyCode)
             if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP || key == app.xtrmeplayer.data.KeyAction.PAGE_DOWN) {
-                if (pageList(binding.results, if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP) -1 else 1) != null) return true
+                val direction = if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP) -1 else 1
+                // At the first or last row of a page, Page Up/Down changes page instead of scrolling.
+                val at = binding.results.focusedChild?.let { binding.results.getChildAdapterPosition(it) } ?: -1
+                val edge = (direction > 0 && at == adapter.itemCount - 1) || (direction < 0 && at == 0)
+                if (edge && adapter.goTo(adapter.page + direction)) return true
+                if (pageList(binding.results, direction) != null) return true
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private var statusBase = ""
+    private fun updateStatus() {
+        binding.searchStatus.text = statusBase + if (adapter.pageCount > 1) "  \u00B7  page ${adapter.page + 1} of ${adapter.pageCount}  \u00B7  Page Up/Down or the last row changes page" else ""
     }
 
     private fun setMode(guide: Boolean) {
@@ -125,7 +135,8 @@ class SearchActivity : AppCompatActivity() {
                 count = rows.count { it is Row.Item }
             }
             binding.searchProgress.visibility = android.view.View.INVISIBLE
-            binding.searchStatus.text = if (count == 0) "Nothing found for \"$q\"" + (if (guideMode) guideRange() else "") else "$count results"
+            statusBase = if (count == 0) "Nothing found for \"$q\"" + (if (guideMode) guideRange() else "") else "$count results"
+            updateStatus()
         }
     }
 
@@ -180,21 +191,21 @@ class SearchActivity : AppCompatActivity() {
     private fun searchLibrary(q: String): List<Row> {
         val hide = prefs.hideAdult
         val rows = mutableListOf<Row>()
-        val channels = db.searchChannels(q, hide)
+        val channels = db.searchChannels(q, hide, limit = 2000)
         if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
         channels.forEach { c ->
             rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch") {
                 remember(); startActivity(PlayerActivity.channelIntent(this, c.id, "*", false))
             }
         }
-        val movies = db.searchMedia("movies", q, hide)
+        val movies = db.searchMedia("movies", q, hide, limit = 2000)
         if (movies.isNotEmpty()) rows += Row.Header("Movies (${movies.size})")
         movies.forEach { m ->
             rows += Row.Item(m.name, listOf("Movie", m.rating.takeIf { it.isNotBlank() }?.let { "rated $it" }).filterNotNull().joinToString("  ·  ")) {
                 remember(); startActivity(PlayerActivity.mediaIntent(this, m.id))
             }
         }
-        val series = db.searchMedia("series", q, hide)
+        val series = db.searchMedia("series", q, hide, limit = 2000)
         if (series.isNotEmpty()) rows += Row.Header("Series (${series.size})")
         series.forEach { s ->
             rows += Row.Item(s.name, "Series  ·  select to see the episodes") {
@@ -258,8 +269,39 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private inner class ResultAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-        var rows: List<Row> = emptyList()
-            set(value) { field = value; notifyDataSetChanged() }
+        private var all: List<Row> = emptyList()
+        private var shown: List<Row> = emptyList()
+        var page = 0
+            private set
+        val pageCount get() = maxOf(1, (all.size + PAGE_ROWS - 1) / PAGE_ROWS)
+
+        /** Every row of the result; the adapter shows [PAGE_ROWS] at a time with Previous and Next rows around them. */
+        var rows: List<Row>
+            get() = shown
+            set(value) { all = value; page = 0; render() }
+
+        fun goTo(target: Int): Boolean {
+            if (target !in 0 until pageCount || target == page) return false
+            page = target
+            render()
+            updateStatus()
+            binding.results.scrollToPosition(0)
+            binding.results.post { binding.results.findViewHolderForAdapterPosition(if (page > 0) 1 else 0)?.itemView?.requestFocus() }
+            return true
+        }
+
+        private fun render() {
+            val from = page * PAGE_ROWS
+            val slice = all.drop(from).take(PAGE_ROWS)
+            val list = mutableListOf<Row>()
+            if (page > 0) list += Row.Item("\u25C2  Previous page  (page $page of $pageCount)", "") { goTo(page - 1) }
+            // A page that starts part-way through a section repeats the section's heading.
+            if (slice.firstOrNull() is Row.Item) all.take(from).lastOrNull { it is Row.Header }?.let { list += it }
+            list += slice
+            if (page < pageCount - 1) list += Row.Item("Next page  \u25B8  (page ${page + 2} of $pageCount)", "") { goTo(page + 1) }
+            shown = list
+            notifyDataSetChanged()
+        }
 
         override fun getItemCount() = rows.size
         override fun getItemViewType(position: Int) = if (rows[position] is Row.Header) 0 else 1
@@ -286,6 +328,7 @@ class SearchActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val PAGE_ROWS = 60
         private const val EXTRA_QUERY = "query"
         private const val EXTRA_GUIDE = "guide"
         fun intent(context: Context, query: String? = null, guide: Boolean = false) =
