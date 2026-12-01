@@ -301,16 +301,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadItems() {
         itemsJob?.cancel() // a newer choice wins; an older, slower query must not overwrite it
-        binding.emptyState.text = "Loading…"
-        binding.emptyState.visibility = View.VISIBLE
+        // Only an empty list says "Loading…". A reload of a list that is already on screen must not cover it or move it.
+        if ((binding.items.adapter?.itemCount ?: 0) == 0) {
+            binding.emptyState.text = "Loading…"
+            binding.emptyState.visibility = View.VISIBLE
+        }
         val started = SystemClock.elapsedRealtime()
         itemsJob = lifecycleScope.launch {
             if (mode == "live") {
                 val channels = withContext(Dispatchers.IO) { visible(db.channels(categoryId, categoryId == "fav", prefs.hideAdult)) }
                 visibleChannels = channels
                 setLivePanel(true)
-                binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
-                binding.items.adapter = channelAdapter
+                // Set the layout manager and adapter only when the list changes kind. Setting them again on every reload
+                // (an update finishing, coming back to the screen) rebuilt the list: scrolling reset and the cursor was lost.
+                if (binding.items.adapter !== channelAdapter) {
+                    binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
+                    binding.items.adapter = channelAdapter
+                }
                 channelAdapter.submitList(channels) {
                     if (focusItemsWhenLoaded) { focusItemsWhenLoaded = false; restoreItemFocus() }
                 }
@@ -332,8 +339,10 @@ class MainActivity : AppCompatActivity() {
                     list to (if (mode == "movies") app.xtrmeplayer.data.overlayMovies(list, db.watchMap("movie"), app.xtrmeplayer.data.TraktCache(this@MainActivity).load())
                              else emptyMap<String, app.xtrmeplayer.data.WatchState>())
                 }
-                binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
-                binding.items.adapter = mediaAdapter
+                if (binding.items.adapter !== mediaAdapter) {
+                    binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
+                    binding.items.adapter = mediaAdapter
+                }
                 mediaAdapter.submitList(media) {
                     if (focusItemsWhenLoaded) { focusItemsWhenLoaded = false; restoreItemFocus() }
                 }
