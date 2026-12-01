@@ -37,7 +37,8 @@ class XtreamClient(
     val credentials: Credentials,
     private val http: OkHttpClient = defaultHttp(),
 ) {
-    val server: HttpUrl = normalizeServer(credentials.server)
+    // A playlist provider has no API server: its links are stored with the channels.
+    val server: HttpUrl = if (credentials.isPlaylist) "http://localhost/".toHttpUrl() else normalizeServer(credentials.server)
     internal val httpClient = http
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
