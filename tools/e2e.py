@@ -223,6 +223,39 @@ def run():
     # "Adult Swim" is a group of cartoons: its channel is listed and the group itself is not mistaken for adult.
     check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in groups, "channels: %s; groups: %s" % ("Cartoons" in seen, "; ".join(groups)[:200]))
 
+    # ---------------------------------------------------------------- fast keys in the channel list
+    # Reported on a real TV: fast Up/Down in Live TV sometimes jumped the cursor to a tab or to Search/Refresh/Settings.
+    # Give the list focus, then fire bursts of key presses and check the cursor is still on a channel row every time.
+    chrome = {"tabLive", "tabGuide", "tabMovies", "tabSeries", "search", "refresh", "settings"}
+
+    def focused_row(r):
+        for n in nodes(r):
+            if n.get("focused") == "true":
+                return n
+        return None
+
+    root, _ = wait_for("Bulk group", lambda r: find(r, "title", text="Bulk"), 20)
+    tap(find(root, "title", text="Bulk"))
+    root, _ = wait_for("Bulk channels", lambda r: find(r, "title", text="Bulk 01"), 20)
+    tap(find(root, "title", text="Bulk 01"))
+    time.sleep(1.5)
+    sequence = [("20", 30), ("19", 12), ("20", 30), ("19", 20), ("20", 25), ("19", 8)]
+    lost = []
+    for code, count in sequence:
+        shell("input", "keyevent", *([code] * count))
+        time.sleep(1.0)
+        node = focused_row(dump())
+        names = [d.get("text", "") for d in node.iter()] if node is not None else []
+        where = rid(node) if node is not None else "nothing"
+        on_row = any(t.startswith("Bulk") for t in names)
+        if where in chrome or not on_row:
+            lost.append("%s x%s -> focus on %s %s" % ("down" if code == "20" else "up", count, where, names[:3]))
+    check("fast Up/Down keeps the cursor in the channel list (never jumps to a tab or Search)", not lost, "; ".join(lost))
+    screenshot("fast-keys")
+    # Show the group list again, as the rest of the run expects.
+    tap(find(dump(), "tabLive"))
+    time.sleep(1.5)
+
     # ---------------------------------------------------------------- guide status and now/next
     check("now/next shown for a channel matched by guide id", any("news1.uk show" in t.lower() for t in seen))
     check("now/next shown for a channel matched only by name", any("news2.uk show" in t.lower() for t in seen))
@@ -430,7 +463,7 @@ def run():
     screenshot("settings")
     info = reveal("syncInfo")
     status = info.get("text", "") if info is not None else ""
-    check("settings reports the guide: 81 programmes and 3 matched channels", "Guide: 81 programmes, 3 of 7 channels matched" in status, status)
+    check("settings reports the guide: 81 programmes and 3 matched channels (of 67)", "Guide: 81 programmes, 3 of 67 channels matched" in status, status)
     check("settings shows the problem report section", reveal("problemReport") is not None)
     # Android only updates an app in place when it is signed with the same key. The key in the repository must be
     # the one on the installed build, or every release would need an uninstall first.
