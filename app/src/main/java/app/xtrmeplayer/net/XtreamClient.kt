@@ -37,7 +37,8 @@ class XtreamClient(
     val credentials: Credentials,
     private val http: OkHttpClient = defaultHttp(),
 ) {
-    val server: HttpUrl = normalizeServer(credentials.server)
+    // A playlist provider has no API server: its links are stored with the channels.
+    val server: HttpUrl = if (credentials.isPlaylist) "http://localhost/".toHttpUrl() else normalizeServer(credentials.server)
     internal val httpClient = http
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -285,6 +286,8 @@ class XtreamClient(
     }
 
     private fun mediaUrl(kind: String, id: String, extension: String): String {
+        // A playlist provider has no ids to build links from: each channel and movie carries its own.
+        if (credentials.isPlaylist) return app.xtrmeplayer.data.PlayerDb.current()?.streamUrl(id).orEmpty()
         val user = URLEncoder.encode(credentials.username, "UTF-8").replace("+", "%20")
         val pass = URLEncoder.encode(credentials.password, "UTF-8").replace("+", "%20")
         return "${server.toString().trimEnd('/')}/$kind/$user/$pass/$id.$extension"

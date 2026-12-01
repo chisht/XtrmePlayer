@@ -234,12 +234,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** With no group column in Live TV, the tab says which group is showing. */
+    /** The provider's name, shown in the top bar only when there is more than one. */
+    private val providerLabel: String? by lazy {
+        val all = app.xtrmeplayer.data.CredentialStore(this).all()
+        if (all.size > 1) all.firstOrNull { it.id == app.xtrmeplayer.data.ProviderState.activeId(this) }?.name else null
+    }
+
     private fun updateTabLabel() {
         val name = categories.firstOrNull { it.id == categoryId }?.name?.take(24)
         binding.tabLive.text = if (mode == "live" && !name.isNullOrBlank()) "${getString(R.string.live_tv)}  \u00B7  $name" else getString(R.string.live_tv)
         // The top bar says where you are: the section and, in Live TV, the group.
         val section = when (mode) { "movies" -> getString(R.string.movies); "series" -> getString(R.string.series); else -> getString(R.string.live_tv) }
-        binding.sectionLabel.text = if (mode == "live" && !name.isNullOrBlank()) "$section  \u00B7  $name" else section
+        val where = if (mode == "live" && !name.isNullOrBlank()) "$section  \u00B7  $name" else section
+        binding.sectionLabel.text = providerLabel?.let { "$where  \u00B7  $it" } ?: where
     }
 
     private fun selectCategory(value: String) {

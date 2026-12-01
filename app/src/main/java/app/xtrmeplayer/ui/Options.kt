@@ -11,7 +11,10 @@ class Option(val label: String, val action: () -> Unit)
 fun showOptions(context: Context, title: String, options: List<Option>, withSettings: Boolean = true) {
     if (options.isEmpty()) return
     // Settings and Back to main menu are always the last two entries, in that order, on every menu.
-    val all = if (withSettings) options + listOf(
+    // With more than one provider, "Switch provider" comes just before those two.
+    val switchProvider = if (withSettings && app.xtrmeplayer.data.CredentialStore(context).all().size > 1)
+        listOf(Option("Switch provider") { showProviderPicker(context) }) else emptyList()
+    val all = if (withSettings) options + switchProvider + listOf(
         Option("Settings") { context.startActivity(android.content.Intent(context, SettingsActivity::class.java)) },
         Option("Back to main menu") { HubActivity.open(context) },
     ) else options

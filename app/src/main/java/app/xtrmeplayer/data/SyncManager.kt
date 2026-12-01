@@ -32,8 +32,9 @@ class SyncManager(context: Context) {
     private suspend fun run(includeEpg: Boolean, report: (SyncProgress) -> Unit): CatalogueCounts {
         val credentials = store.load()
         if (!credentials.configured) throw IllegalStateException("Provider account is not configured")
-        val client = XtreamClient(credentials)
         fun progress(text: String, ready: Boolean = false) = report(SyncProgress(text, ready))
+        if (credentials.isPlaylist) return runPlaylist(credentials, includeEpg, ::progress)
+        val client = XtreamClient(credentials)
         progress("Signing in…")
         client.account()
         progress("Downloading channels…")
@@ -59,51 +60,81 @@ class SyncManager(context: Context) {
         val series = AdultFilter.media(optional("series") { client.series() }, seriesCategories)
         progress("Saving ${channels.size} channels, ${movies.size} movies, ${series.size} series…")
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
-        if (includeEpg) {
-            progress("Channels are ready. Downloading the TV guide, you can watch meanwhile…", true)
-            // A guide problem must never discard a good catalogue; record why instead so the UI can say.
-            fun download(http: okhttp3.OkHttpClient): String =
-                http.newCall(client.xmlTvRequest()).execute().use { response ->
-                    if (!response.isSuccessful) throw IllegalStateException("guide server returned HTTP ${response.code}")
-                    val body = response.body ?: throw IllegalStateException("guide server sent nothing")
-                    val programmes = XmlTvImporter(db).import(
-                        body.byteStream(),
-                        onProgress = { n -> progress("Channels are ready. Importing the TV guide, $n programmes so far. You can watch meanwhile.", true) },
-                        wantedIds = channels.map { it.epgId }.filter { it.isNotBlank() }.toSet(),
-                        wantedNames = channels.map { epgName(it.name) }.filter { it.isNotEmpty() }.toSet(),
-                    )
-                    progress("Matching the guide to your channels…", true)
-                    val matched = db.epgMatchedChannels()
-                    "$programmes programmes, $matched of ${channels.size} channels matched"
-                }
-            // Seen on a real provider: the big guide file died part-way with "stream was reset: PROTOCOL_ERROR" (HTTP/2).
-            // Try again, then fall back to plain HTTP/1.1, which that server handles.
-            val http1 = client.httpClient.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
-            var status = ""
-            val prefs = AppPrefs(appContext)
-            // Start with whichever worked last time, so a provider that needs HTTP/1.1 is not tried over HTTP/2 first.
-            val http1Attempts = GuideAttempts.http1Flags(prefs.guideHttp1)
-            for (attempt in 1..3) {
-                val useHttp1 = http1Attempts[attempt - 1]
-                try {
-                    status = download(if (useHttp1) http1 else client.httpClient)
-                    if (prefs.guideHttp1 != useHttp1) prefs.guideHttp1 = useHttp1
-                    if (attempt > 1) CrashLog.note(appContext, "Guide downloaded on attempt $attempt over ${if (useHttp1) "HTTP/1.1" else "HTTP/2"}: $status")
-                    break
-                } catch (e: Exception) {
-                    val over = if (useHttp1) "HTTP/1.1" else "HTTP/2"
-                    // A failed attempt that is retried is one line; the full trace is kept only when the last attempt fails too.
-                    if (attempt < 3) CrashLog.note(appContext, "Guide download attempt $attempt of 3 over $over failed: ${e.message ?: e.javaClass.simpleName}")
-                    else CrashLog.note(appContext, "Guide update failed (attempt $attempt of 3 over $over)", e)
-                    status = "failed: ${e.message ?: e.javaClass.simpleName}"
-                    if (attempt < 3) progress("The guide download was interrupted, trying again…", true)
-                }
-            }
-            db.putMeta("epg_status", status)
-        }
+        if (includeEpg) importGuide(client.xmlTvRequest(), client.httpClient, channels) { text, ready -> progress(text, ready) }
         db.putMeta("sync_error", "")
         db.putMeta("sync_warnings", warnings.joinToString("; "))
         return CatalogueCounts(channels.size, movies.size, series.size)
+    }
+
+    /** A playlist (M3U) provider: one download gives the channels, the movies and the guide link. */
+    private fun runPlaylist(credentials: Credentials, includeEpg: Boolean, progress: (String, Boolean) -> Unit): CatalogueCounts {
+        val http = XtreamClient.defaultHttp()
+        progress("Downloading the playlist…", false)
+        val playlist = http.newCall(okhttp3.Request.Builder().url(credentials.server.trim()).header("User-Agent", credentials.userAgent).build()).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("The playlist server returned HTTP ${response.code}")
+            M3uParser.parse(response.body?.byteStream() ?: throw IllegalStateException("The playlist server sent nothing"))
+        }
+        if (playlist.entries.isEmpty()) throw IllegalStateException("The playlist has no channels in it. Check the link.")
+        val built = M3uParser.catalogue(playlist)
+        val liveCategories = AdultFilter.categories(built.liveCategories)
+        val vodCategories = AdultFilter.categories(built.vodCategories)
+        val channels = AdultFilter.channels(built.channels, liveCategories)
+        val movies = AdultFilter.media(built.movies, vodCategories)
+        progress("Saving ${channels.size} channels and ${movies.size} movies\u2026", false)
+        db.replaceStreamUrls(built.urls)
+        db.replaceCatalogue(liveCategories, vodCategories, emptyList(), channels, movies, emptyList())
+        val guide = credentials.epgUrl.trim().ifBlank { playlist.epgUrl }
+        if (includeEpg) {
+            if (guide.isBlank()) db.putMeta("epg_status", "no guide link in the playlist")
+            else importGuide(okhttp3.Request.Builder().url(guide).header("User-Agent", credentials.userAgent).header("Accept-Encoding", "gzip").build(), http, channels, progress)
+        }
+        db.putMeta("sync_error", "")
+        db.putMeta("sync_warnings", "")
+        return CatalogueCounts(channels.size, movies.size, 0)
+    }
+
+    /** Downloads and imports the XMLTV guide. A guide problem must never discard a good catalogue; the reason is recorded for the screen. */
+    private fun importGuide(request: okhttp3.Request, baseHttp: okhttp3.OkHttpClient, channels: List<Channel>, progress: (String, Boolean) -> Unit) {
+        progress("Channels are ready. Downloading the TV guide, you can watch meanwhile…", true)
+        // A guide problem must never discard a good catalogue; record why instead so the UI can say.
+        fun download(http: okhttp3.OkHttpClient): String =
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IllegalStateException("guide server returned HTTP ${response.code}")
+                val body = response.body ?: throw IllegalStateException("guide server sent nothing")
+                val programmes = XmlTvImporter(db).import(
+                    body.byteStream(),
+                    onProgress = { n -> progress("Channels are ready. Importing the TV guide, $n programmes so far. You can watch meanwhile.", true) },
+                    wantedIds = channels.map { it.epgId }.filter { it.isNotBlank() }.toSet(),
+                    wantedNames = channels.map { epgName(it.name) }.filter { it.isNotEmpty() }.toSet(),
+                )
+                progress("Matching the guide to your channels…", true)
+                val matched = db.epgMatchedChannels()
+                "$programmes programmes, $matched of ${channels.size} channels matched"
+            }
+        // Seen on a real provider: the big guide file died part-way with "stream was reset: PROTOCOL_ERROR" (HTTP/2).
+        // Try again, then fall back to plain HTTP/1.1, which that server handles.
+        val http1 = baseHttp.newBuilder().protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
+        var status = ""
+        val prefs = AppPrefs(appContext)
+        // Start with whichever worked last time, so a provider that needs HTTP/1.1 is not tried over HTTP/2 first.
+        val http1Attempts = GuideAttempts.http1Flags(prefs.guideHttp1)
+        for (attempt in 1..3) {
+            val useHttp1 = http1Attempts[attempt - 1]
+            try {
+                status = download(if (useHttp1) http1 else baseHttp)
+                if (prefs.guideHttp1 != useHttp1) prefs.guideHttp1 = useHttp1
+                if (attempt > 1) CrashLog.note(appContext, "Guide downloaded on attempt $attempt over ${if (useHttp1) "HTTP/1.1" else "HTTP/2"}: $status")
+                break
+            } catch (e: Exception) {
+                val over = if (useHttp1) "HTTP/1.1" else "HTTP/2"
+                // A failed attempt that is retried is one line; the full trace is kept only when the last attempt fails too.
+                if (attempt < 3) CrashLog.note(appContext, "Guide download attempt $attempt of 3 over $over failed: ${e.message ?: e.javaClass.simpleName}")
+                else CrashLog.note(appContext, "Guide update failed (attempt $attempt of 3 over $over)", e)
+                status = "failed: ${e.message ?: e.javaClass.simpleName}"
+                if (attempt < 3) progress("The guide download was interrupted, trying again…", true)
+            }
+        }
+        db.putMeta("epg_status", status)
     }
 
     private companion object {

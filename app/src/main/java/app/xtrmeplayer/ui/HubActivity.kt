@@ -39,6 +39,8 @@ class HubActivity : AppCompatActivity() {
         }
         binding.hubSettings.scaleOnFocus(1.06f)
         binding.hubSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        binding.hubProvider.scaleOnFocus(1.06f)
+        binding.hubProvider.setOnClickListener { showProviderPicker(this) }
         // Back on the main menu leaves the app, so ask first: a second press within two seconds exits.
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             private var firstPress = 0L
@@ -50,17 +52,39 @@ class HubActivity : AppCompatActivity() {
             }
         })
         binding.hubLive.requestFocus()
-        // Only the first time after the app starts: go straight to Live TV or the last section if that is what was chosen.
+        // Only the first time after the app starts: ask which provider (if that is switched on and there are several), then
+        // go straight to Live TV or the last section if that is what was chosen.
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_FIRST_START, false)) {
-            when (prefs.startIn) {
-                "live" -> openSection("live")
-                "last" -> openSection(prefs.lastSection)
+            val proceed = {
+                when (prefs.startIn) {
+                    "live" -> openSection("live")
+                    "last" -> openSection(prefs.lastSection)
+                }
             }
+            val providers = app.xtrmeplayer.data.CredentialStore(this).all()
+            if (prefs.askProviderAtStart && providers.size > 1 && !intent.getBooleanExtra(EXTRA_PROVIDER_CHOSEN, false)) askProvider(providers, proceed)
+            else proceed()
         }
+    }
+
+    private fun askProvider(providers: List<app.xtrmeplayer.data.Provider>, proceed: () -> Unit) {
+        val active = app.xtrmeplayer.data.ProviderState.activeId(this)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Which provider?")
+            .setItems(providers.map { (if (it.id == active) "\u2713  " else "") + it.name }.toTypedArray()) { _, which ->
+                val picked = providers[which]
+                if (picked.id == active) proceed() else app.xtrmeplayer.data.ProviderSwitch.activate(this, picked.id, chosenAtStart = true)
+            }
+            .setOnCancelListener { proceed() } // Back keeps the provider that was in use
+            .show()
     }
 
     override fun onResume() {
         super.onResume()
+        // The provider tile only exists when there is more than one provider to choose from.
+        val providers = app.xtrmeplayer.data.CredentialStore(this).all()
+        binding.hubProvider.visibility = if (providers.size > 1) View.VISIBLE else View.GONE
+        providers.firstOrNull { it.id == app.xtrmeplayer.data.ProviderState.activeId(this) }?.let { binding.hubProvider.text = "Provider\n${it.name}" }
         lifecycleScope.launch {
             binding.hubStatus.text = withContext(Dispatchers.IO) {
                 val db = PlayerDb.get(this@HubActivity)
@@ -82,6 +106,7 @@ class HubActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_FIRST_START = "first_start"
+        const val EXTRA_PROVIDER_CHOSEN = "provider_chosen"
 
         /** Show the main menu, closing every screen opened above it. */
         fun open(context: Context) {
