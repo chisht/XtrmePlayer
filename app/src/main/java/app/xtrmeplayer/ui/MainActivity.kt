@@ -17,7 +17,11 @@ import app.xtrmeplayer.R
 import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.EpgRepository
+import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.Channel
+import app.xtrmeplayer.data.CredentialStore
+import app.xtrmeplayer.data.Programme
+import app.xtrmeplayer.net.XtreamClient
 import app.xtrmeplayer.data.ChannelName
 import app.xtrmeplayer.data.MediaItem
 import app.xtrmeplayer.data.PlayerDb
@@ -74,7 +78,7 @@ class MainActivity : AppCompatActivity() {
         mini = MiniPlayer(this, binding.miniPlayer, binding.miniHint)
         startupPending = savedInstanceState == null && prefs.resumeLast
         guardFocus()
-        scheduleAdapter = ProgrammeAdapter({ shownChannel?.let(::onChannelClick) }, { programmeOptions(this, it.title) })
+        scheduleAdapter = ProgrammeAdapter(::onProgrammeClick, ::scheduleOptions)
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
         binding.liveSchedule.adapter = scheduleAdapter
         channelAdapter = ChannelAdapter(epg, lifecycleScope, ::onChannelClick, ::channelOptions, ::onChannelFocused)
@@ -281,9 +285,57 @@ class MainActivity : AppCompatActivity() {
         scheduleJob = lifecycleScope.launch {
             delay(150) // skip the work while the user is still scrolling through channels
             val now = System.currentTimeMillis()
-            val programmes = epg.schedule(channel, now - 60 * 60_000L, now + 12 * 60 * 60_000L)
-            scheduleAdapter.submitList(programmes)
-            binding.liveSub.text = if (programmes.isEmpty()) "No guide information for this channel" else "Now and next  ·  Select to watch"
+            // Channels with an archive also list what already aired, so it can be replayed.
+            val archiveFrom = Catchup.windowStart(channel, now)
+            scheduleAdapter.replayFrom = archiveFrom ?: Long.MAX_VALUE
+            val programmes = epg.schedule(channel, archiveFrom ?: (now - 60 * 60_000L), now + 12 * 60 * 60_000L)
+            scheduleAdapter.submitList(programmes) {
+                // Open on the programme that is on now, not at the oldest replay.
+                val live = programmes.indexOfFirst { it.start <= now && it.stop > now }
+                if (live > 0) binding.liveSchedule.scrollToPosition(live)
+            }
+            binding.liveSub.text = when {
+                programmes.isEmpty() -> "No guide information for this channel"
+                archiveFrom != null -> "Select a past programme to replay it  ·  hold OK for more"
+                else -> "Now and next  ·  Select to watch"
+            }
+        }
+    }
+
+    /** OK on a programme: the channel plays when it is on or coming up; one that already aired is replayed from the archive. */
+    private fun onProgrammeClick(programme: Programme) {
+        val channel = shownChannel ?: return
+        val now = System.currentTimeMillis()
+        when {
+            programme.stop > now -> onChannelClick(channel)
+            Catchup.canReplay(channel, programme, now) -> playCatchup(channel, programme)
+            else -> Toast.makeText(this, "This programme is no longer in the archive", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun scheduleOptions(programme: Programme) {
+        val channel = shownChannel
+        val now = System.currentTimeMillis()
+        val replay = if (channel != null && Catchup.canReplay(channel, programme, now))
+            listOf(Option(if (programme.stop > now) "Watch from the start" else "Watch (catch-up)") { playCatchup(channel, programme) })
+        else emptyList()
+        programmeOptions(this, programme.title, replay)
+    }
+
+    /** Opens the provider's archive stream for one programme in the full-screen player (with its seek bar). */
+    private fun playCatchup(channel: Channel, programme: Programme) {
+        lifecycleScope.launch {
+            val zone = withContext(Dispatchers.IO) {
+                var id = prefs.serverTimezone
+                if (id.isBlank()) {
+                    id = try { XtreamClient(CredentialStore(this@MainActivity).load()).serverTimezone() } catch (_: Exception) { "" }
+                    if (id.isNotBlank()) prefs.serverTimezone = id
+                }
+                java.util.TimeZone.getTimeZone(id.ifBlank { "UTC" })
+            }
+            val url = XtreamClient(CredentialStore(this@MainActivity).load()).timeshiftUrl(channel.id, programme.start, Catchup.minutes(programme), zone)
+            mini.release() // hand the connection to the full-screen player
+            startActivity(PlayerActivity.episodeIntent(url, "${channel.name}  ·  ${programme.title}"))
         }
     }
 

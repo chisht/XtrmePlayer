@@ -76,6 +76,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("resume_last", true)
         set(value) { prefs.edit().putBoolean("resume_last", value).apply() }
 
+    /** The provider's time zone, remembered because its archive URLs are written in it. */
+    var serverTimezone: String
+        get() = prefs.getString("server_timezone", "")!!
+        set(value) { prefs.edit().putString("server_timezone", value).apply() }
+
     /** Group ids repeat between live, movies and series, so a hidden group is stored as "kind:id". */
     fun groupKey(kind: String, id: String) = "$kind:$id"
 

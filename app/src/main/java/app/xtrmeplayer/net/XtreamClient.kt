@@ -92,6 +92,16 @@ class XtreamClient(
         return result.sortedWith(compareBy(Episode::season, Episode::number))
     }
 
+    /** The provider's archive URL for one programme: /timeshift/user/pass/<minutes>/<YYYY-MM-DD:HH-MM>/<id>.ts */
+    fun timeshiftUrl(id: String, start: Long, minutes: Int, zone: java.util.TimeZone): String {
+        val user = URLEncoder.encode(credentials.username, "UTF-8").replace("+", "%20")
+        val pass = URLEncoder.encode(credentials.password, "UTF-8").replace("+", "%20")
+        return "${server.toString().trimEnd('/')}/timeshift/$user/$pass/$minutes/${app.xtrmeplayer.data.Catchup.startString(start, zone)}/$id.ts"
+    }
+
+    /** The provider's own time zone (from the login reply), which its archive times are written in. */
+    suspend fun serverTimezone(): String = ((account()["server_info"] as? JsonObject)?.get("timezone") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+
     fun liveUrl(id: String, hls: Boolean = false) = mediaUrl("live", id, if (hls) "m3u8" else "ts")
     fun movieUrl(id: String, extension: String) = mediaUrl("movie", id, extension.ifBlank { "mp4" })
     fun episodeUrl(id: String, extension: String) = mediaUrl("series", id, extension.ifBlank { "mp4" })

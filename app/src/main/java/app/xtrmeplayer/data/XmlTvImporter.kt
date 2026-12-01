@@ -66,7 +66,7 @@ class XmlTvImporter(private val db: PlayerDb) {
         val nameInsert = sqlite.compileStatement("INSERT OR IGNORE INTO epg_names_new(name,channel) VALUES (?,?)")
         val filtering = wantedIds != null || wantedNames != null
         val accepted = HashSet<String>()
-        val horizon = now + 3 * 24 * 60 * 60_000L
+        val horizon = now + 3 * 24 * 60 * 60_000L // programmes that ended before now - KEEP_PAST_MS are dropped (catch-up replays need them)
         var count = 0
         var inBatch = 0
         var open = false
@@ -109,7 +109,7 @@ class XmlTvImporter(private val db: PlayerDb) {
                     } else if (parser.name == "programme") {
                         if (channel.isNotEmpty() && start > 0) {
                             if (stop <= start) stop = start + 30 * 60_000L
-                            if (stop >= now - 24 * 60 * 60_000L && start <= horizon && (!filtering || channel in accepted)) {
+                            if (stop >= now - KEEP_PAST_MS && start <= horizon && (!filtering || channel in accepted)) {
                                 insert.bindString(1, channel); insert.bindLong(2, start); insert.bindLong(3, stop)
                                 insert.bindString(4, title); insert.bindString(5, description)
                                 insert.executeInsert()
@@ -147,6 +147,11 @@ class XmlTvImporter(private val db: PlayerDb) {
             try { sqlite.execSQL("DROP TABLE IF EXISTS epg_names_new") } catch (_: Exception) {}
         }
         return count
+    }
+
+    companion object {
+        /** How far back the guide is kept: the programmes behind catch-up replays. */
+        const val KEEP_PAST_MS = 3 * 24 * 60 * 60_000L
     }
 }
 
