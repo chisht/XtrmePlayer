@@ -92,7 +92,15 @@ class SearchActivity : AppCompatActivity() {
 
     private fun schedule() {
         job?.cancel()
+        // Say so at once, not after the short pause that waits for typing to settle.
+        val typed = binding.query.text.toString().trim()
+        if (typed.length >= 2) showSearching(typed)
         job = lifecycleScope.launch { delay(350); search() }
+    }
+
+    private fun showSearching(q: String) {
+        binding.searchProgress.visibility = android.view.View.VISIBLE
+        binding.searchStatus.text = "Searching for \"$q\"\u2026"
     }
 
     private fun remember() { prefs.addSearch(kind, binding.query.text.toString()) }
@@ -101,8 +109,10 @@ class SearchActivity : AppCompatActivity() {
         val q = binding.query.text.toString().trim()
         if (q.length < 2) { showHistory(); return }
         job?.cancel()
+        showSearching(q)
         job = lifecycleScope.launch {
             val rows = withContext(Dispatchers.IO) { if (guideMode) searchGuide(q) else searchLibrary(q) }
+            binding.searchProgress.visibility = android.view.View.INVISIBLE
             adapter.rows = rows
             val count = rows.count { it is Row.Item }
             binding.searchStatus.text = if (count == 0) "Nothing found for \"$q\"" + (if (guideMode) guideRange() else "") else "$count results"
@@ -110,6 +120,7 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun showHistory() {
+        binding.searchProgress.visibility = android.view.View.INVISIBLE
         val terms = prefs.searches(kind)
         val rows = mutableListOf<Row>()
         if (terms.isNotEmpty()) {
