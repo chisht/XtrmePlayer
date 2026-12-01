@@ -22,6 +22,7 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <activity android:name=".ui.HubActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".ui.SeriesActivity" android:exported="false" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ui.ManageGroupsActivity" android:exported="false" />
