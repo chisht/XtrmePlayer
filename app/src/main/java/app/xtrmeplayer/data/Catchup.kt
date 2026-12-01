@@ -14,6 +14,13 @@ object Catchup {
     /** Assumed archive length when a provider turns the archive on but does not say how many days it keeps. */
     private const val DEFAULT_DAYS = 3
 
+    /** "\u21BA 3d" for the list: the channel has a catch-up archive, and how many days of it. Null for a channel without one. */
+    fun badge(channel: Channel): String? = when {
+        !channel.archive -> null
+        channel.archiveDays > 0 -> "\u21BA ${minOf(channel.archiveDays, 99)}d"
+        else -> "\u21BA"
+    }
+
     /**
      * The earliest programme start that can be replayed, or null when the channel has no archive. The provider's archive
      * flag is what counts: some providers switch it on but leave the number of days empty or 0.

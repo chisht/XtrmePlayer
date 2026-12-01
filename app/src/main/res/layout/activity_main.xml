@@ -36,7 +36,7 @@
                 <TextView android:id="@+id/detailTime" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:textColor="@color/accent" android:textSize="14sp" />
                 <ProgressBar android:id="@+id/detailProgress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="8dp" android:visibility="gone" />
                 <TextView android:id="@+id/detailDescription" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginTop="10dp" android:textColor="@color/text_secondary" android:textSize="15sp" android:ellipsize="end" />
-                <TextView android:id="@+id/detailNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_muted" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" />
+                <TextView android:id="@+id/detailNext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:textColor="@color/text_muted" android:textSize="14sp" android:maxLines="3" android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

@@ -444,8 +444,9 @@ class MainActivity : AppCompatActivity() {
         binding.detailProgress.visibility = if (live) View.VISIBLE else View.GONE
         binding.detailProgress.progress = progressPercent(current, now)
         binding.detailDescription.text = current.description.ifBlank { "No description available." }
-        val next = programmes.firstOrNull { it.start >= current.stop }
-        binding.detailNext.text = next?.let { "Next  \u00B7  ${time(it.start)}  ${it.title}" } ?: ""
+        // Always three: what is on, then the next two.
+        val following = programmes.filter { it.start >= current.stop }.sortedBy { it.start }.take(2)
+        binding.detailNext.text = following.mapIndexed { i, p -> "${if (i == 0) "Next" else "Later"}  \u00B7  ${time(p.start)}  ${p.title}" }.joinToString("\n")
     }
 
     /** The programme list with replays, as a menu: the Live TV screen shows details, not a list. */
@@ -650,7 +651,7 @@ class MainActivity : AppCompatActivity() {
         binding.categories.layoutParams = groups
         binding.itemsFrame.layoutParams = items
         binding.livePanel.layoutParams = panel
-        closeGroupsOnBack.isEnabled = live && groupsShown
+        closeGroupsOnBack.isEnabled = false // Back from the group list leaves Live TV for the main menu
     }
 
     private fun focusGroups() {
