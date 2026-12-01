@@ -18,6 +18,13 @@ class KeyMapTest {
         assertNull(map.resolve(KeyContext.BROWSE, KeyEvent.KEYCODE_DPAD_UP))
     }
 
+    @Test fun goToMenuStartsUnassigned() {
+        assertTrue(map.keysFor(KeyAction.FOCUS_MENU).isEmpty())
+        val assigned = map.add(KeyAction.FOCUS_MENU, KeyEvent.KEYCODE_PROG_BLUE)
+        assertEquals(KeyAction.FOCUS_MENU, assigned.resolve(KeyContext.BROWSE, KeyEvent.KEYCODE_PROG_BLUE))
+        assertTrue(assigned.keysFor(KeyAction.OPTIONS).contains(KeyEvent.KEYCODE_MENU))
+    }
+
     @Test fun theSameKeyCanMeanDifferentThingsInEachContext() {
         assertEquals(KeyAction.PAGE_UP, map.resolve(KeyContext.BROWSE, KeyEvent.KEYCODE_CHANNEL_UP))
         assertEquals(KeyAction.CHANNEL_UP, map.resolve(KeyContext.PLAYER, KeyEvent.KEYCODE_CHANNEL_UP))

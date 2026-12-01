@@ -61,6 +61,14 @@ class MainActivity : AppCompatActivity() {
     // In Live TV the group list is not a permanent column: Left shows it in place of the channel list, and Right, OK or Back bring the channels back.
     private var groupsShown = false
     private var focusItemsWhenLoaded = false
+    private val backToMenu = object : androidx.activity.OnBackPressedCallback(true) {
+        override fun handleOnBackPressed() {
+            val focus = currentFocus
+            val onMenu = focus != null && (isInside(focus, binding.nav) || focus.id == R.id.search || focus.id == R.id.refresh || focus.id == R.id.settings)
+            if (onMenu) { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+            else pills[currentTab].requestFocus()
+        }
+    }
     private val closeGroupsOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { showChannels() } }
     private val numberEntry by lazy {
         NumberEntry.onMainThread(
@@ -85,6 +93,8 @@ class MainActivity : AppCompatActivity() {
             selectCategory(it.id)
             if (mode == "live") { focusItemsWhenLoaded = true; showChannels(false) }
         }, ::groupOptions)
+        // Back from a list goes to the tab row first; Back again leaves the app. (The group-list callback is added after this one, so it wins.)
+        onBackPressedDispatcher.addCallback(this, backToMenu)
         onBackPressedDispatcher.addCallback(this, closeGroupsOnBack)
         // The picture beside the list is 16:9 and as big as the room allows.
         binding.livePanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -459,6 +469,7 @@ class MainActivity : AppCompatActivity() {
             }
             KeyAction.OPEN_SEARCH -> { startActivity(SearchActivity.intent(this)); true }
             KeyAction.OPEN_GUIDE -> { openGuide(); true }
+            KeyAction.FOCUS_MENU -> { pills[currentTab].requestFocus(); true }
             else -> false
         }
     }

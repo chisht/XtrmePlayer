@@ -29,6 +29,7 @@ enum class KeyAction(val context: KeyContext, val label: String) {
     SEARCH_TITLE(KeyContext.BROWSE, "Search this title or channel"),
     OPEN_SEARCH(KeyContext.BROWSE, "Open search"),
     OPEN_GUIDE(KeyContext.BROWSE, "Open the TV guide"),
+    FOCUS_MENU(KeyContext.BROWSE, "Go to the top menu (Live TV, Guide, Movies, Series)"),
     CHANNEL_UP(KeyContext.PLAYER, "Channel up"),
     CHANNEL_DOWN(KeyContext.PLAYER, "Channel down"),
     PLAYER_RECALL(KeyContext.PLAYER, "Previous channel (recall)"),
