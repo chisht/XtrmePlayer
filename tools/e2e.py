@@ -256,10 +256,16 @@ def run():
     # ---------------------------------------------------------------- Right from the channel list opens the programme list
     tap(find(dump(), "title", text="News One"))
     time.sleep(1.5)
-    key(22)  # RIGHT
+    # A tap leaves the screen in touch mode: the first arrow key only gives the list focus. Move down and back up
+    # first (as a D-pad device, like a real remote), then press Right.
+    shell("input", "dpad", "keyevent", "20", check=False)
+    time.sleep(0.6)
+    shell("input", "dpad", "keyevent", "19", check=False)
+    time.sleep(0.6)
+    shell("input", "dpad", "keyevent", "22", check=False)  # RIGHT
     root, _ = wait_for("programme list", lambda r: find(r, "time") is not None and find(r, "detailTitle") is None, 15)
     check("Right from the channel list opens the programme list (replays and what is next)", root is not None, "; ".join(texts())[:250])
-    key(21)  # LEFT
+    shell("input", "dpad", "keyevent", "21", check=False)  # LEFT
     root, _ = wait_for("details again", lambda r: find(r, "detailTitle") is not None, 10)
     check("Left closes the programme list and shows the details again", root is not None, "; ".join(texts())[:250])
 
