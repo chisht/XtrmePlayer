@@ -459,9 +459,16 @@ def run():
     time.sleep(2)
 
     # ---------------------------------------------------------------- guide screen (grid + mini player)
+    # The guide opens on the channel played last, so make that News One (the first channel of the News group).
+    open_section("hubLive")
+    show_groups()
+    tap(find(dump(), "title", text="News"))
+    root, _ = wait_for("News channels", lambda r: find(r, "title", text="News One") is not None, 15)
+    tap(find(root, "title", text="News One"))
+    time.sleep(2)
     open_section("hubGuide")
     root, _ = wait_for("guide", lambda r: find(r, "guideTime", contains="News One") is not None and find(r, "guideTitle", contains="show") is not None, 25)
-    check("guide opens on the first channel of the group with its current programme", root is not None, "; ".join(texts())[:300])
+    check("guide opens on the channel that was played last, with its current programme", root is not None, "; ".join(texts())[:300])
     screenshot("guide")
     save_dump("guide")
     group_button = find(root, "groupButton") if root is not None else None

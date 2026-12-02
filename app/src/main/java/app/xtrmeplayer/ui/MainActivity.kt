@@ -238,7 +238,7 @@ class MainActivity : ThemedActivity() {
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
     // The guide opens in the live group being browsed, not the whole lineup.
-    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*"))
+    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*", if (mode == "live") prefs.lastChannelId.ifBlank { null } else null))
 
     private fun selectMode(value: String) {
         mode = value; categoryId = "*"; lastItemPos = -1
