@@ -442,7 +442,13 @@ def run():
           any("favourite" in t.lower() for t in texts(root)) and any(t == "Back to main menu" for t in texts(root)), "; ".join(texts())[:250])
     key(4)  # closes the menu, not the player
     time.sleep(1)
-    key(4)  # back
+    def leave_full_screen():
+        # The first Back only removes the channel bar when it is showing; a second one leaves full screen.
+        key(4)
+        time.sleep(1.2)
+        if find(dump(), "playerView") is not None:
+            key(4)
+    leave_full_screen()  # back
     time.sleep(1)
 
     # ---------------------------------------------------------------- the sequence that showed "2 of 2" on a real TV
@@ -463,7 +469,7 @@ def run():
     time.sleep(6)
     check("OK on it again goes full screen with one stream open", root is not None and open_streams() == 1,
           "player: %s, open streams: %s" % (root is not None, open_streams()))
-    key(4)
+    leave_full_screen()
     time.sleep(2)
 
     # ---------------------------------------------------------------- guide screen (grid + mini player)
