@@ -15,3 +15,4 @@
         <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Back" />
     </LinearLayout>
     </LinearLayout>
+</LinearLayout>
