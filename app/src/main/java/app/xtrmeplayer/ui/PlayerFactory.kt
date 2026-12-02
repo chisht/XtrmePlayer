@@ -26,11 +26,7 @@ object PlayerFactory {
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
         // Live TV: start playing after a fraction of a second of video (the default waits for 2.5 s), which is most of the
-        // delay when changing channels. Transport streams also start on a non-IDR keyframe and detect frames without
-        // access-unit delimiters, so the picture does not wait for the next full keyframe.
-        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(
-            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
-                androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+        // delay when changing channels.
         val builder = ExoPlayer.Builder(context)
         if (buffer.isDefault && live) {
             builder.setLoadControl(
@@ -49,7 +45,7 @@ object PlayerFactory {
             )
         }
         return builder
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http), extractors))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
