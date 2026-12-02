@@ -199,7 +199,7 @@ class SearchActivity : ThemedActivity() {
         if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
         channels.forEach { c ->
             rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch") {
-                remember(); startActivity(PlayerActivity.channelIntent(this, c.id, "*", false))
+                remember(); startActivity(MainActivity.channelIntent(this, c.id))
             }
         }
         val movies = db.searchMedia("movies", q, hide, limit = 2000)

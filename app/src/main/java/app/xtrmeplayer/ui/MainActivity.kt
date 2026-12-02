@@ -127,7 +127,9 @@ class MainActivity : ThemedActivity() {
             "movies" -> { mode = "movies"; currentTab = 2 }
             "series" -> { mode = "series"; currentTab = 3 }
         }
-        startupPending = savedInstanceState == null && prefs.resumeLast
+        // Opened from a Search result: land on that channel in the full list, playing in the mini player.
+        intent.getStringExtra(EXTRA_CHANNEL)?.takeIf { savedInstanceState == null }?.let { prefs.lastGroupId = "*"; prefs.lastChannelId = it; mode = "live"; currentTab = 0 }
+        startupPending = savedInstanceState == null && (prefs.resumeLast || intent.hasExtra(EXTRA_CHANNEL))
         if (savedInstanceState == null) syncTraktInBackground()
         scheduleAdapter = ProgrammeAdapter(::onProgrammeClick, ::scheduleOptions)
         binding.liveSchedule.layoutManager = LinearLayoutManager(this)
@@ -821,6 +823,8 @@ class MainActivity : ThemedActivity() {
 
     companion object {
         const val EXTRA_SECTION = "section"
+        const val EXTRA_CHANNEL = "channel"
+        fun channelIntent(context: android.content.Context, channelId: String) = Intent(context, MainActivity::class.java).putExtra(EXTRA_CHANNEL, channelId)
         fun intent(context: android.content.Context, section: String) = Intent(context, MainActivity::class.java).putExtra(EXTRA_SECTION, section)
     }
 }
