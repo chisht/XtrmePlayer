@@ -227,6 +227,9 @@ class PlayerActivity : ThemedActivity() {
         AppPrefs(this).noteChannel(channel)
         if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+        val badge = Catchup.badge(channel)
+        binding.channelCatchup.text = if (badge != null) "Catch-up $badge" else ""
+        binding.channelCatchup.visibility = if (badge != null) View.VISIBLE else View.GONE
         binding.programmeTitle.text = ""
         binding.nextTitle.text = ""
         binding.programmeProgress.visibility = View.INVISIBLE
