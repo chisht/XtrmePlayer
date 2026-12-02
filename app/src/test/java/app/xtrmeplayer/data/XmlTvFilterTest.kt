@@ -25,7 +25,13 @@ class XmlTvFilterTest {
     private fun programme(channel: String, minutes: Int, title: String) =
         """<programme start="${at(minutes)}" stop="${at(minutes + 30)}" channel="$channel"><title>$title</title></programme>"""
 
-    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); context.deleteDatabase("player.db"); db = PlayerDb.get(context) }
+    @Before fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase("player.db")
+        db = PlayerDb.get(context)
+        // An import keeps what already aired from the table it replaces, so every test starts from an empty guide.
+        db.writableDatabase.execSQL("DELETE FROM programmes")
+    }
     @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
 
     @Test fun keepsOnlyProgrammesForChannelsTheUserHas() {
