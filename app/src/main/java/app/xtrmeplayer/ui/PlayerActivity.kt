@@ -114,8 +114,10 @@ class PlayerActivity : ThemedActivity() {
             val categoryId = intent.getStringExtra(EXTRA_CATEGORY) ?: "*"
             val favourites = intent.getBooleanExtra(EXTRA_FAVOURITES, false)
             val hideAdult = AppPrefs(this).hideAdult
+            val only = intent.getStringArrayExtra(EXTRA_LIST)
             val list = withContext(Dispatchers.IO) {
-                val group = db.channels(categoryId, favourites, hideAdult)
+                // Opened from a search: Up/Down walk the search results, not the whole lineup.
+                val group = if (only != null) only.mapNotNull { db.channel(it) } else db.channels(categoryId, favourites, hideAdult)
                 // The requested channel is always playable even if a filter would hide it from the list.
                 if (group.any { it.id == channelId }) group else listOfNotNull(db.channel(channelId)) + group
             }
@@ -440,6 +442,9 @@ class PlayerActivity : ThemedActivity() {
             val action = KeyMapStore.get(this).resolve(KeyContext.PLAYER, event.keyCode)
             if (action == KeyAction.SUBTITLES || (action == KeyAction.PLAYER_OPTIONS && !currentLive)) { openOptions(); return true }
         }
+        // Holding OK opens the options menu, like the subtitles key. (The first repeat of the held key.)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 1 &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) { openOptions(); return true }
         if (event.action == KeyEvent.ACTION_DOWN) {
             android.util.Log.i("PlayerActivity", "key ${KeyEvent.keyCodeToString(event.keyCode)} repeat=${event.repeatCount} live=$currentLive position=$position of ${channels.size}")
         }
@@ -514,6 +519,7 @@ class PlayerActivity : ThemedActivity() {
         const val EXTRA_CHANNEL = "channel"
         const val EXTRA_CATEGORY = "category"
         const val EXTRA_FAVOURITES = "favourites"
+        const val EXTRA_LIST = "list"
         const val EXTRA_MOVIE = "movie"
         const val EXTRA_EPISODE_URL = "episode_url"
         const val EXTRA_TITLE = "title"
@@ -525,6 +531,9 @@ class PlayerActivity : ThemedActivity() {
         fun channelIntent(context: Context, id: String, categoryId: String = "*", favouritesOnly: Boolean = false) =
             Intent(context, PlayerActivity::class.java)
                 .putExtra(EXTRA_CHANNEL, id).putExtra(EXTRA_CATEGORY, categoryId).putExtra(EXTRA_FAVOURITES, favouritesOnly)
+        /** A channel opened from a list of channels (search results): channel up/down move through that list. */
+        fun channelIntent(context: Context, id: String, among: List<String>) =
+            channelIntent(context, id).putExtra(EXTRA_LIST, among.take(500).toTypedArray())
         fun mediaIntent(context: Context, id: String) = Intent(context, PlayerActivity::class.java).putExtra(EXTRA_MOVIE, id)
         fun episodeIntent(
             context: Context, url: String, title: String, watchKey: String? = null, seriesId: String = "",

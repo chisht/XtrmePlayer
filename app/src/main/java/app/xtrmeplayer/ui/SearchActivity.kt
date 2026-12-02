@@ -41,6 +41,8 @@ class SearchActivity : ThemedActivity() {
     private val adapter = ResultAdapter()
     private var guideMode = false
     private var job: Job? = null
+    private lateinit var mini: MiniPlayer
+    private var previewJob: Job? = null
     private var index: SearchIndex? = null
 
     private val kind get() = if (guideMode) "guide" else "all"
@@ -49,6 +51,7 @@ class SearchActivity : ThemedActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySearchBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        mini = MiniPlayer(this, binding.searchPlayer, binding.searchPlayerHint)
         binding.results.layoutManager = LinearLayoutManager(this)
         binding.results.adapter = adapter
         // With more than one provider, say which one is being searched.
@@ -74,6 +77,31 @@ class SearchActivity : ThemedActivity() {
         // Opened from a context menu: search straight away and land on the results, not the keyboard.
         if (preset.isNullOrBlank()) binding.query.requestFocus()
         else { binding.query.setText(preset); binding.results.requestFocus() }
+    }
+
+    /** Full screen on a channel: if the preview is already playing it, hand that stream over (no second connection, no black gap). */
+    private fun openFullScreen(channel: app.xtrmeplayer.data.Channel, among: List<String>? = null) {
+        if (mini.active && mini.channel?.id == channel.id) mini.handOff() else mini.release()
+        startActivity(if (among != null) PlayerActivity.channelIntent(this, channel.id, among) else PlayerActivity.channelIntent(this, channel.id, "*", false))
+    }
+
+    override fun onStart() { super.onStart(); mini.resume() }
+    override fun onResume() { super.onResume(); mini.adoptReturned() }
+    override fun onStop() { super.onStop(); previewJob?.cancel(); mini.release() }
+    override fun onDestroy() { super.onDestroy(); mini.destroy() }
+
+    /** A highlighted channel or programme plays in the preview window once the cursor has rested on it for a moment. */
+    private fun onRowFocused(row: Row.Item) {
+        previewJob?.cancel()
+        val preview = row.preview ?: return
+        binding.previewTitle.text = preview.programme?.title ?: preview.channel.name
+        binding.previewSub.text = row.subtitle
+        previewJob = lifecycleScope.launch {
+            delay(maxOf(prefs.previewDelaySeconds, 1) * 1000L)
+            val programme = preview.programme
+            if (programme != null && programme.stop <= System.currentTimeMillis()) mini.playUrl(catchupUrl(preview.channel, programme))
+            else mini.play(preview.channel)
+        }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -197,9 +225,10 @@ class SearchActivity : ThemedActivity() {
         val rows = mutableListOf<Row>()
         val channels = db.searchChannels(q, hide, limit = 2000)
         if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
+        val among = channels.map { it.id }
         channels.forEach { c ->
-            rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch") {
-                remember(); startActivity(PlayerActivity.channelIntent(this, c.id, "*", false))
+            rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch", preview = Row.Preview(c)) {
+                remember(); openFullScreen(c, among)
             }
         }
         val movies = db.searchMedia("movies", q, hide, limit = 2000)
@@ -232,13 +261,13 @@ class SearchActivity : ThemedActivity() {
                 val label = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
                 if (p.stop <= now) {
                     if (Catchup.canReplay(channel, p, now)) {
-                        replays += Row.Item(p.title, "$label  ·  aired ${airedText(p.start)}  ·  select to replay") {
-                            remember(); playCatchup(channel, p) {}
+                        replays += Row.Item(p.title, "$label  ·  aired ${airedText(p.start)}  ·  select to replay", preview = Row.Preview(channel, p)) {
+                            remember(); playCatchup(channel, p) { mini.release() }
                         }
                     }
                 } else if (p.start <= now) {
-                    onNow += Row.Item(p.title, "$label  ·  until ${time(p.stop)}") {
-                        remember(); startActivity(PlayerActivity.channelIntent(this, channel.id, "*", false))
+                    onNow += Row.Item(p.title, "$label  ·  until ${time(p.stop)}", preview = Row.Preview(channel, p)) {
+                        remember(); openFullScreen(channel)
                     }
                 } else {
                     upcoming += Row.Item(p.title, "$label  ·  ${whenText(p.start, now)}") {
@@ -269,7 +298,9 @@ class SearchActivity : ThemedActivity() {
 
     sealed interface Row {
         data class Header(val text: String) : Row
-        class Item(val title: String, val subtitle: String, val onLongClick: (() -> Unit)? = null, val onClick: () -> Unit) : Row
+        class Item(val title: String, val subtitle: String, val onLongClick: (() -> Unit)? = null, val preview: Preview? = null, val onClick: () -> Unit) : Row
+        /** What the preview window shows while a row is highlighted: a live channel, or a catch-up programme on it. */
+        class Preview(val channel: app.xtrmeplayer.data.Channel, val programme: app.xtrmeplayer.data.Programme? = null)
     }
 
     private inner class ResultAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -313,7 +344,14 @@ class SearchActivity : ThemedActivity() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val inflater = LayoutInflater.from(parent.context)
             return if (viewType == 0) object : RecyclerView.ViewHolder(RowHeaderBinding.inflate(inflater, parent, false).root) {}
-            else object : RecyclerView.ViewHolder(RowResultBinding.inflate(inflater, parent, false).root.also { it.scaleOnFocus(1.02f) }) {}
+            else {
+                val root = RowResultBinding.inflate(inflater, parent, false).root
+                val holder = object : RecyclerView.ViewHolder(root) {}
+                root.scaleOnFocus(1.02f) { _, focused ->
+                    if (focused) holder.bindingAdapterPosition.takeIf { it >= 0 }?.let { (rows.getOrNull(it) as? Row.Item)?.let(::onRowFocused) }
+                }
+                holder
+            }
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {

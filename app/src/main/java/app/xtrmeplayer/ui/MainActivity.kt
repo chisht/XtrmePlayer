@@ -396,7 +396,7 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun onChannelFocused(channel: Channel) {
-        lastItemPos = visibleChannels.indexOfFirst { it.id == channel.id }
+        lastItemPos = visibleChannels.indexOfFirst { it === channel }.takeIf { it >= 0 } ?: visibleChannels.indexOfFirst { it.id == channel.id }
         showSchedule(channel)
         previewJob?.cancel()
         if (prefs.previewOnFocus && mini.channel?.id != channel.id) {
@@ -522,6 +522,29 @@ class MainActivity : ThemedActivity() {
 
     /** CH and Page +/- move the list a screen at a time, as in the guide. Changing channel is for the full-screen player. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            FastKeys.held = event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0
+        }
+        // Holding Up/Down in a list: move several rows per key repeat (more the longer it is held) instead of one at a time,
+        // which is what made scrolling crawl on the TV.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount >= 2 && !groupsShown && !scheduleOpen &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            val focus = currentFocus
+            val row = binding.items.focusedChild
+            val manager = (binding.items.layoutManager as? LinearLayoutManager)?.takeIf { it !is androidx.recyclerview.widget.GridLayoutManager }
+            val count = binding.items.adapter?.itemCount ?: 0
+            if (focus != null && row != null && manager != null && count > 1 && isInside(focus, binding.items)) {
+                val at = binding.items.getChildAdapterPosition(row)
+                val step = if (event.repeatCount < 8) 2 else 4
+                val target = (at + if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) -step else step).coerceIn(0, count - 1)
+                if (target != at) {
+                    lastItemPos = target
+                    binding.items.scrollToPosition(target)
+                    binding.items.post { binding.items.findViewHolderForAdapterPosition(target)?.itemView?.requestFocus() }
+                }
+                return true
+            }
+        }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val digit = NumberEntry.digitOf(event.keyCode)
             if (digit >= 0) { numberEntry.digit(digit); return true }
