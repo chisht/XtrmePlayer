@@ -173,7 +173,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
 
     private fun create(): ExoPlayer {
         val userAgent = CredentialStore(context).load().userAgent
-        return PlayerFactory.build(context.applicationContext, userAgent).also { attach(it) }
+        return PlayerFactory.build(context.applicationContext, userAgent, live = true).also { attach(it) }
     }
 
     private fun attach(exo: ExoPlayer) {

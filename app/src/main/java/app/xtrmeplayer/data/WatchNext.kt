@@ -114,6 +114,9 @@ object WatchNext {
 
     private fun publish(context: Context, internalId: String, type: Int, watchNextType: Int, label: String, image: String,
                         position: Long, duration: Long, uri: Uri) {
+        // One entry per item: a second publish of the same thing (the Settings test pressed twice, a film stopped again)
+        // replaced nothing before and showed up twice on the home screen.
+        try { remove(context, internalId) } catch (_: Exception) { }
         val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName)
         val program = WatchNextProgram.Builder()
             .setType(type)
@@ -132,7 +135,7 @@ object WatchNext {
         program.setPosterArtUri(if (image.startsWith("http")) Uri.parse(image)
             else Uri.parse("android.resource://${context.packageName}/drawable/banner"))
         context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.build().toContentValues())
-        publishToChannel(context, internalId, type, label, image, position, duration, intent)
+        // Entries go to Continue Watching only: also filling the app's own channel showed every title twice on the home screen.
     }
 
     private fun publishToChannel(context: Context, internalId: String, type: Int, label: String, image: String,
@@ -159,18 +162,23 @@ object WatchNext {
         }
     }
 
-    private fun removeFromChannel(context: Context, internalId: String) {
-        context.contentResolver.delete(
-            TvContractCompat.PreviewPrograms.CONTENT_URI,
-            "${TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID}=?", arrayOf(internalId),
-        )
+    private fun removeFromChannel(context: Context, internalId: String) =
+        deleteOwn(context, TvContractCompat.PreviewPrograms.CONTENT_URI, TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID, internalId)
+
+    /**
+     * The TV provider refuses a delete (or query) with a selection from an app ("Selection not allowed"), but lets it list
+     * its own rows and delete them one by one by id.
+     */
+    private fun deleteOwn(context: Context, uri: Uri, column: String, value: String) {
+        val ids = mutableListOf<Long>()
+        context.contentResolver.query(uri, arrayOf(android.provider.BaseColumns._ID, column), null, null, null)?.use { c ->
+            while (c.moveToNext()) if (c.getString(1) == value) ids += c.getLong(0)
+        }
+        ids.forEach { context.contentResolver.delete(android.content.ContentUris.withAppendedId(uri, it), null, null) }
     }
 
     private fun remove(context: Context, internalId: String) {
         try { removeFromChannel(context, internalId) } catch (_: Exception) {}
-        context.contentResolver.delete(
-            TvContractCompat.WatchNextPrograms.CONTENT_URI,
-            "${TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID}=?", arrayOf(internalId),
-        )
+        deleteOwn(context, TvContractCompat.WatchNextPrograms.CONTENT_URI, TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID, internalId)
     }
 }
