@@ -353,6 +353,18 @@ def run():
     root = dump()
     names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
     check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
+    # Up from the first channel wraps to the last, and Down from the last wraps back (like the full-screen player).
+    def focused_names():
+        node = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
+        return [d.get("text", "") for d in node.iter()] if node is not None else []
+    shell("input", "dpad", "keyevent", "19", check=False)  # UP from the first channel
+    time.sleep(1.5)
+    up_names = focused_names()
+    check("Up from the first channel in the list goes to the last", any("News Two" in t for t in up_names), "focused: %s" % up_names[:3])
+    shell("input", "dpad", "keyevent", "20", check=False)  # DOWN from the last channel
+    time.sleep(1.5)
+    down_names = focused_names()
+    check("Down from the last channel goes back to the first", "News One" in down_names, "focused: %s" % down_names[:3])
     # First OK on a channel plays it in the mini player beside the list; OK again goes full screen.
     tap(find(root, "title", text="News One"))
     end = time.time() + 25

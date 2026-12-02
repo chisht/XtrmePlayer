@@ -535,6 +535,22 @@ class MainActivity : ThemedActivity() {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && scheduleOpen && focus != null && isInside(focus, binding.liveSchedule)) { hideScheduleList(); return true }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) return true // nothing further right
         }
+        // Up from the first channel goes to the last, and Down from the last to the first, as in the full-screen player.
+        if (mode == "live" && !groupsShown && !scheduleOpen && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            val focus = currentFocus
+            val row = binding.items.focusedChild
+            val count = binding.items.adapter?.itemCount ?: 0
+            if (focus != null && row != null && isInside(focus, binding.items) && count > 1) {
+                val at = binding.items.getChildAdapterPosition(row)
+                val target = when {
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_UP && at == 0 -> count - 1
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && at == count - 1 -> 0
+                    else -> -1
+                }
+                if (target >= 0) { lastItemPos = target; restoreItemFocus(target); return true }
+            }
+        }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus
             // Left from the channel list shows the groups; Right from the group list goes back to the channels.
