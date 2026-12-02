@@ -271,6 +271,11 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         "SELECT name FROM epg_names WHERE channel=?", arrayOf(channelKey.lowercase()),
     ).use { cursor -> cursor.map { it.string(0) } }
 
+    /** Start of the earliest stored programme (0 when none) and how many started before [before]: the guide's history. */
+    fun guideHistory(before: Long): Pair<Long, Long> = readableDatabase.rawQuery("SELECT COALESCE(MIN(start),0), COUNT(*) FROM programmes WHERE start < ?", arrayOf(before.toString())).use {
+        if (it.moveToFirst()) it.getLong(0) to it.getLong(1) else 0L to 0L
+    }
+
     fun programmeCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM programmes", null).use {
         if (it.moveToFirst()) it.getLong(0) else 0
     }
