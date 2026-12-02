@@ -23,6 +23,14 @@ object Skins {
 
 /** Every screen: applies the chosen colour skin before anything is drawn. */
 open class ThemedActivity : AppCompatActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        val scale = AppPrefs(newBase).textScale
+        if (scale == 1.0f) { super.attachBaseContext(newBase); return }
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.fontScale = scale
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         Skins.of(AppPrefs(this).skin).style?.let { theme.applyStyle(it, true) }
         super.onCreate(savedInstanceState)

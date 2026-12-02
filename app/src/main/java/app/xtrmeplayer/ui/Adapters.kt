@@ -75,7 +75,12 @@ class ChannelAdapter(
         }
         holder.itemView.setOnClickListener { onClick(item) }
         holder.itemView.onOptions { onOptions(item) }
-        holder.itemView.scaleOnFocus { _, focused -> if (focused) onFocused?.invoke(item) }
+        holder.itemView.scaleOnFocus { _, focused ->
+            // A long name that does not fit scrolls while the row is focused (a marquee only runs on a selected view).
+            b.title.isSelected = focused
+            b.programme.isSelected = focused
+            if (focused) onFocused?.invoke(item)
+        }
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
