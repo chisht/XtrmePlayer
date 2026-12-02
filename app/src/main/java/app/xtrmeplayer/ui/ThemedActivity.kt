@@ -27,6 +27,26 @@ open class ThemedActivity : AppCompatActivity() {
         Skins.of(AppPrefs(this).skin).style?.let { theme.applyStyle(it, true) }
         super.onCreate(savedInstanceState)
     }
+
+    override fun setContentView(view: android.view.View) {
+        super.setContentView(view)
+        withoutItemAnimations(view)
+    }
+
+    override fun setContentView(layoutResID: Int) {
+        super.setContentView(layoutResID)
+        withoutItemAnimations(window.decorView)
+    }
+
+    /**
+     * No add/remove animation on any list. The row highlight (see scaleOnFocus) animates the same row, and a focus change
+     * landing while a row was being removed cancelled the list's own animation inside its end callback, which crashed
+     * ("Cannot call removeViewIfHidden within removeViewIfHidden"). A TV list gains nothing from those animations.
+     */
+    private fun withoutItemAnimations(view: android.view.View) {
+        if (view is androidx.recyclerview.widget.RecyclerView) view.itemAnimator = null
+        else if (view is android.view.ViewGroup) for (i in 0 until view.childCount) withoutItemAnimations(view.getChildAt(i))
+    }
 }
 
 /** A colour of the current skin, e.g. context.themeColor(R.attr.xpAccent). */
