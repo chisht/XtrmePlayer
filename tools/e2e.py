@@ -272,10 +272,14 @@ def run():
     time.sleep(1.5)
     # A tap leaves the screen in touch mode: the first arrow key only gives the list focus. Move down and back up
     # first (as a D-pad device, like a real remote), then press Right.
-    shell("input", "dpad", "keyevent", "20", check=False)
-    time.sleep(0.6)
-    shell("input", "dpad", "keyevent", "19", check=False)
-    time.sleep(0.6)
+    # (The list wraps around now, so walk Down until the cursor is on News One rather than pressing Up.)
+    def on_news_one():
+        node = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
+        return node is not None and any(d.get("text") == "News One" for d in node.iter())
+    for _ in range(70):
+        shell("input", "dpad", "keyevent", "20", check=False)
+        time.sleep(0.4)
+        if on_news_one(): break
     shell("input", "dpad", "keyevent", "22", check=False)  # RIGHT
     root, _ = wait_for("programme list", lambda r: find(r, "time") is not None and find(r, "detailTitle") is None, 15)
     check("Right from the channel list opens the programme list (replays and what is next)", root is not None, "; ".join(texts())[:250])
@@ -363,6 +367,8 @@ def run():
     def focused_names():
         node = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
         return [d.get("text", "") for d in node.iter()] if node is not None else []
+    shell("input", "dpad", "keyevent", "20", check=False)  # a tap leaves touch mode: this arrow only focuses the first row
+    time.sleep(1)
     shell("input", "dpad", "keyevent", "19", check=False)  # UP from the first channel
     time.sleep(1.5)
     up_names = focused_names()
