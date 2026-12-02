@@ -160,6 +160,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         view.player = exo
         view.useController = false
         exo.addListener(listener)
+        PlayerFactory.refit(view, exo)
     }
 
     private companion object {

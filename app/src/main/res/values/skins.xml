@@ -1,0 +1,67 @@
+<resources>
+    <!-- Colour skins: each one is applied over the base theme and replaces the colours. Midnight is the base. -->
+    <style name="Skin.Black" parent="">
+        <item name="xpBackground">#000000</item>
+        <item name="xpSurface">#0D0D0D</item>
+        <item name="xpSurfaceAlt">#151515</item>
+        <item name="xpSurfaceFocus">#262626</item>
+        <item name="xpAccent">#3DB8FF</item>
+        <item name="xpAccentDark">#087CAE</item>
+        <item name="xpAccentSoft">#12304A</item>
+        <item name="xpTextPrimary">#F5F5F5</item>
+        <item name="xpTextSecondary">#B0B0B0</item>
+        <item name="xpTextMuted">#707070</item>
+        <item name="xpLiveRed">#FF4D5E</item>
+        <item name="xpDivider">#1F1F1F</item>
+        <item name="xpProgramme">#151515</item>
+        <item name="xpCurrentProgramme">#12304A</item>
+    </style>
+    <style name="Skin.Ocean" parent="">
+        <item name="xpBackground">#04141A</item>
+        <item name="xpSurface">#0B232B</item>
+        <item name="xpSurfaceAlt">#102D37</item>
+        <item name="xpSurfaceFocus">#17424F</item>
+        <item name="xpAccent">#2DD4BF</item>
+        <item name="xpAccentDark">#0E8F80</item>
+        <item name="xpAccentSoft">#0F3B3B</item>
+        <item name="xpTextPrimary">#EFFAF8</item>
+        <item name="xpTextSecondary">#9CC5C0</item>
+        <item name="xpTextMuted">#628580</item>
+        <item name="xpLiveRed">#FF5C6C</item>
+        <item name="xpDivider">#153038</item>
+        <item name="xpProgramme">#102D37</item>
+        <item name="xpCurrentProgramme">#0F3B3B</item>
+    </style>
+    <style name="Skin.Amber" parent="">
+        <item name="xpBackground">#100C06</item>
+        <item name="xpSurface">#1B1409</item>
+        <item name="xpSurfaceAlt">#251B0D</item>
+        <item name="xpSurfaceFocus">#3A2A12</item>
+        <item name="xpAccent">#FFB020</item>
+        <item name="xpAccentDark">#B87800</item>
+        <item name="xpAccentSoft">#3D2C0A</item>
+        <item name="xpTextPrimary">#FFF8EC</item>
+        <item name="xpTextSecondary">#CDB894</item>
+        <item name="xpTextMuted">#8C7A5C</item>
+        <item name="xpLiveRed">#FF5A4D</item>
+        <item name="xpDivider">#2C2112</item>
+        <item name="xpProgramme">#251B0D</item>
+        <item name="xpCurrentProgramme">#3D2C0A</item>
+    </style>
+    <style name="Skin.Violet" parent="">
+        <item name="xpBackground">#0C0916</item>
+        <item name="xpSurface">#161026</item>
+        <item name="xpSurfaceAlt">#1E1633</item>
+        <item name="xpSurfaceFocus">#2C2250</item>
+        <item name="xpAccent">#A78BFA</item>
+        <item name="xpAccentDark">#6D48D9</item>
+        <item name="xpAccentSoft">#2B2150</item>
+        <item name="xpTextPrimary">#F7F4FF</item>
+        <item name="xpTextSecondary">#B7ADD3</item>
+        <item name="xpTextMuted">#7A7094</item>
+        <item name="xpLiveRed">#FF5D8F</item>
+        <item name="xpDivider">#251D3C</item>
+        <item name="xpProgramme">#1E1633</item>
+        <item name="xpCurrentProgramme">#2B2150</item>
+    </style>
+</resources>

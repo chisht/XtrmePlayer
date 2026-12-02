@@ -36,7 +36,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ThemedActivity() {
     private lateinit var binding: ActivityMainBinding
     private val db by lazy { PlayerDb.get(this) }
     private lateinit var categoryAdapter: CategoryAdapter
@@ -67,6 +67,8 @@ class MainActivity : AppCompatActivity() {
     }
     private var scheduleOpen = false
     private var liveRow = 0
+    /** The channel row the cursor was on when the programme list opened, so closing it can put the cursor back there. */
+    private var scheduleOrigin = -1
     private val closeScheduleOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { hideScheduleList() } }
     private val closeGroupsOnBack = object : androidx.activity.OnBackPressedCallback(false) { override fun handleOnBackPressed() { showChannels() } }
     private val numberEntry by lazy {
@@ -405,6 +407,7 @@ class MainActivity : AppCompatActivity() {
     /** The programme list of the highlighted channel, in place of the details box. Select on a past programme replays it. */
     private fun showScheduleList() {
         if (scheduleAdapter.itemCount == 0) { Toast.makeText(this, "No programme list for this channel", Toast.LENGTH_SHORT).show(); return }
+        scheduleOrigin = lastItemPos
         scheduleOpen = true
         closeScheduleOnBack.isEnabled = true
         binding.liveDetail.visibility = View.GONE
@@ -420,11 +423,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hideScheduleList() {
+        // Hiding the list makes Android hand focus to the nearest channel row, which would overwrite the remembered
+        // position with a row level with the programme that was selected. Put the remembered one back.
+        val origin = scheduleOrigin.takeIf { it >= 0 } ?: lastItemPos
         scheduleOpen = false
         closeScheduleOnBack.isEnabled = false
         binding.liveSchedule.visibility = View.GONE
         binding.liveDetail.visibility = View.VISIBLE
-        restoreItemFocus()
+        lastItemPos = origin
+        restoreItemFocus(origin)
     }
 
     /** Bottom right of Live TV: the programme on now (or the next one) for the highlighted channel, and what follows it. */
@@ -444,8 +451,9 @@ class MainActivity : AppCompatActivity() {
         binding.detailProgress.visibility = if (live) View.VISIBLE else View.GONE
         binding.detailProgress.progress = progressPercent(current, now)
         binding.detailDescription.text = current.description.ifBlank { "No description available." }
-        val next = programmes.firstOrNull { it.start >= current.stop }
-        binding.detailNext.text = next?.let { "Next  \u00B7  ${time(it.start)}  ${it.title}" } ?: ""
+        // Always three: what is on, then the next two.
+        val following = programmes.filter { it.start >= current.stop }.sortedBy { it.start }.take(2)
+        binding.detailNext.text = following.mapIndexed { i, p -> "${if (i == 0) "Next" else "Later"}  \u00B7  ${time(p.start)}  ${p.title}" }.joinToString("\n")
     }
 
     /** The programme list with replays, as a menu: the Live TV screen shows details, not a list. */
@@ -614,9 +622,9 @@ class MainActivity : AppCompatActivity() {
         if (focus) restoreItemFocus()
     }
 
-    private fun restoreItemFocus() {
+    private fun restoreItemFocus(at: Int = lastItemPos) {
         val last = ((binding.items.adapter?.itemCount ?: 1) - 1).coerceAtLeast(0)
-        val position = lastItemPos.coerceIn(0, last)
+        val position = at.coerceIn(0, last)
         binding.items.scrollToPosition(position)
         // The list was only just filled, so the row may not be laid out yet. Keep trying until it exists; otherwise the
         // request does nothing and Android picks a row by position (often the one level with the group that was pressed).
@@ -650,7 +658,7 @@ class MainActivity : AppCompatActivity() {
         binding.categories.layoutParams = groups
         binding.itemsFrame.layoutParams = items
         binding.livePanel.layoutParams = panel
-        closeGroupsOnBack.isEnabled = live && groupsShown
+        closeGroupsOnBack.isEnabled = false // Back from the group list leaves Live TV for the main menu
     }
 
     private fun focusGroups() {

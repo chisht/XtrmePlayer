@@ -1,0 +1,16 @@
+<resources>
+    <attr name="xpBackground" format="color" />
+    <attr name="xpSurface" format="color" />
+    <attr name="xpSurfaceAlt" format="color" />
+    <attr name="xpSurfaceFocus" format="color" />
+    <attr name="xpAccent" format="color" />
+    <attr name="xpAccentDark" format="color" />
+    <attr name="xpAccentSoft" format="color" />
+    <attr name="xpTextPrimary" format="color" />
+    <attr name="xpTextSecondary" format="color" />
+    <attr name="xpTextMuted" format="color" />
+    <attr name="xpLiveRed" format="color" />
+    <attr name="xpDivider" format="color" />
+    <attr name="xpProgramme" format="color" />
+    <attr name="xpCurrentProgramme" format="color" />
+</resources>

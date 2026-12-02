@@ -14,7 +14,7 @@ import app.xtrmeplayer.net.XtreamClient
 import app.xtrmeplayer.work.SyncWorker
 import kotlinx.coroutines.launch
 
-class SetupActivity : AppCompatActivity() {
+class SetupActivity : ThemedActivity() {
     private lateinit var binding: ActivitySetupBinding
     private val store by lazy { CredentialStore(this) }
     private var addMode = false
@@ -26,7 +26,7 @@ class SetupActivity : AppCompatActivity() {
         if (!addMode && store.load().configured) { openMain(); return }
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        binding.userAgent.setText(Credentials.DEFAULT_USER_AGENT)
+        binding.userAgent.setText(app.xtrmeplayer.data.UserAgent.default(this))
         if (addMode) binding.providerNameLayout.visibility = View.VISIBLE
         binding.connect.setOnClickListener { connect() }
         binding.providerType.setOnClickListener { playlist = !playlist; showType() }

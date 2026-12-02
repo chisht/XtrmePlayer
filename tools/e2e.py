@@ -262,6 +262,11 @@ def run():
     save_dump("home")
     seen = texts(root)
 
+    # Channels with a catch-up archive say so in the list, with the number of days (News One has 3 in the fake provider).
+    root = dump()
+    badges = [n.get("text", "") for n in nodes(root) if rid(n) == "catchup" and n.get("text")]
+    check("channels with catch-up show a badge with the number of days", any("3d" in b for b in badges), "badges: %s" % badges)
+
     # ---------------------------------------------------------------- Right from the channel list opens the programme list
     tap(find(dump(), "title", text="News One"))
     time.sleep(1.5)
@@ -277,6 +282,11 @@ def run():
     shell("input", "dpad", "keyevent", "21", check=False)  # LEFT
     root, _ = wait_for("details again", lambda r: find(r, "detailTitle") is not None, 10)
     check("Left closes the programme list and shows the details again", root is not None, "; ".join(texts())[:250])
+    # ... and the cursor is back on the channel it came from (News One), not on a row level with the programme list.
+    time.sleep(1.5)
+    focused = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
+    names = [d.get("text", "") for d in focused.iter()] if focused is not None else []
+    check("closing the programme list returns the cursor to the channel it came from", "News One" in names, "focused row: %s" % names[:3])
 
     # ---------------------------------------------------------------- adult hiding (the add-on's rules)
     check("adult channels are hidden by default", "Hot XXX" not in seen and "Flagged" not in seen)
@@ -286,6 +296,12 @@ def run():
     check("the Live TV tab shows the group list", "Sports" in groups and "News" in groups, "; ".join(groups)[:300])
     check("adult group is not listed", not any("ADULTS" in t for t in groups))
     # "Adult Swim" is a group of cartoons: its channel is listed and the group itself is not mistaken for adult.
+    # Back from the group list leaves Live TV for the main menu (it used to go back to the channel list first).
+    key(4)
+    root, _ = wait_for("main menu from the group list", lambda r: find(r, "hubLive") is not None, 10)
+    check("Back from the group list goes to the main menu", root is not None, "; ".join(texts())[:200])
+    open_section("hubLive")
+    show_groups()
     check("'Adult Swim' cartoons are NOT treated as adult", "Cartoons" in seen and "Adult Swim" in groups, "channels: %s; groups: %s" % ("Cartoons" in seen, "; ".join(groups)[:200]))
 
     # ---------------------------------------------------------------- fast keys in the channel list
@@ -394,6 +410,12 @@ def run():
     check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
     resumed = shell("dumpsys", "activity", "activities", check=False)
     check("player activity is on screen", "PlayerActivity" in resumed)
+    # The subtitles button opens the subtitles and audio menu (the test stream has no subtitle track, so it says Off).
+    key(175)  # KEYCODE_CAPTIONS
+    root, _ = wait_for("subtitles menu", lambda r: find(r, None, contains="Subtitles: Off") is not None, 10)
+    check("the subtitles button opens the subtitles and audio menu", root is not None, "; ".join(texts())[:200])
+    key(4)  # closes the menu, not the player
+    time.sleep(1)
     key(4)  # back
     time.sleep(1)
 
@@ -539,6 +561,28 @@ def run():
     info = reveal("syncInfo")
     status = info.get("text", "") if info is not None else ""
     check("settings reports the guide: 81 programmes and 3 matched channels (of 67)", "Guide: 81 programmes, 3 of 67 channels matched" in status, status)
+    # Choices are lists to pick from, not buttons that step through values.
+    tap(reveal("startIn"))
+    root, _ = wait_for("start-screen choices", lambda r: find(r, None, text="Live TV") is not None, 10)
+    check("'Open the app on' opens a list of choices", root is not None, "; ".join(texts())[:200])
+    if root is not None:
+        tap(find(root, None, text="Live TV"))
+        time.sleep(1)
+        button = reveal("startIn")
+        check("choosing Live TV changes the setting", button is not None and "Live TV" in button.get("text", ""), button.get("text", "") if button is not None else "")
+        tap(button)
+        root, _ = wait_for("start-screen choices again", lambda r: find(r, None, text="The main menu") is not None, 10)
+        if root is not None:
+            tap(find(root, None, text="The main menu"))
+            time.sleep(1)
+    tap(reveal("previewDelay"))
+    root, _ = wait_for("delay choices", lambda r: find(r, None, text="8 seconds") is not None, 10)
+    check("'Wait before playing' opens a list of choices", root is not None, "; ".join(texts())[:200])
+    if root is not None:
+        tap(find(root, None, text="8 seconds"))
+        time.sleep(1)
+        button = reveal("previewDelay")
+        check("choosing 8 seconds changes the setting", button is not None and "8 s" in button.get("text", ""), button.get("text", "") if button is not None else "")
     check("settings shows the problem report section", reveal("problemReport") is not None)
     # Android only updates an app in place when it is signed with the same key. The key in the repository must be
     # the one on the installed build, or every release would need an uninstall first.
@@ -597,6 +641,27 @@ def run():
         tap(find(root, None, contains="Provider 1"))
         root, _ = wait_for("back on Provider 1", lambda r: find(r, "hubProvider") is not None and "Provider 1" in find(r, "hubProvider").get("text", ""), 60)
         check("choosing Provider 1 switches back to it", root is not None, "; ".join(texts())[:200])
+    # ---------------------------------------------------------------- colour skins
+    open_section("hubSettings")
+    wait_for("settings for skins", lambda r: find(r, "server"), 15)
+    tap(reveal("skinButton"))
+    root, _ = wait_for("skin choices", lambda r: find(r, None, contains="Ocean") is not None, 10)
+    check("'Colour skin' opens a list of skins", root is not None, "; ".join(texts())[:200])
+    screenshot("skin-choices")
+    if root is not None:
+        tap(find(root, None, contains="Ocean"))
+        root, _ = wait_for("main menu in the new skin", lambda r: find(r, "hubLive"), 15)
+        check("choosing a skin restarts on the main menu", root is not None)
+        screenshot("skin-ocean-menu")
+        open_section("hubSettings")
+        wait_for("settings again", lambda r: find(r, "server"), 15)
+        screenshot("skin-ocean-settings")
+        tap(reveal("skinButton"))
+        root, _ = wait_for("skin choices again", lambda r: find(r, None, contains="Midnight") is not None, 10)
+        if root is not None:
+            tap(find(root, None, contains="Midnight"))
+            wait_for("main menu back in Midnight", lambda r: find(r, "hubLive"), 15)
+
     # ---------------------------------------------------------------- leaving the app asks first
     def resumed():
         out = shell("dumpsys", "activity", "activities", check=False)

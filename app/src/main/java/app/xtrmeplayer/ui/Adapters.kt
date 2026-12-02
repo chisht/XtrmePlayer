@@ -64,6 +64,9 @@ class ChannelAdapter(
         b.title.text = item.name
         b.logo.load(item.logo) { placeholder(R.drawable.logo_tile); error(R.drawable.logo_tile); crossfade(true) }
         b.favourite.text = if (item.favourite) "★" else ""
+        val badge = app.xtrmeplayer.data.Catchup.badge(item)
+        b.catchup.text = badge.orEmpty()
+        b.catchup.visibility = if (badge != null) android.view.View.VISIBLE else android.view.View.GONE
         bindProgramme(holder, item)
         // Channels the XMLTV guide knows nothing about: ask the provider once, then refresh just this row.
         epg.request(scope, item) {
@@ -85,11 +88,11 @@ class ChannelAdapter(
         val current = epg.nowNext(item, now).firstOrNull()
         if (current == null) {
             b.programme.text = "No programme information"
-            b.programme.setTextColor(b.programme.resources.getColor(R.color.text_muted, null))
+            b.programme.setTextColor(b.programme.context.themeColor(R.attr.xpTextMuted))
             b.progress.visibility = View.INVISIBLE
         } else {
             b.programme.text = "${time(current.start)}  ${current.title}"
-            b.programme.setTextColor(b.programme.resources.getColor(R.color.text_secondary, null))
+            b.programme.setTextColor(b.programme.context.themeColor(R.attr.xpTextSecondary))
             val live = current.start <= now
             b.progress.visibility = if (live) View.VISIBLE else View.INVISIBLE
             b.progress.progress = progressPercent(current, now)

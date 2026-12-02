@@ -22,7 +22,7 @@ import android.view.View
 import app.xtrmeplayer.databinding.ActivitySettingsBinding
 import app.xtrmeplayer.work.SyncWorker
 
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : ThemedActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val store by lazy { CredentialStore(this) }
 
@@ -57,16 +57,30 @@ class SettingsActivity : AppCompatActivity() {
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
         binding.smoothSwitch.isChecked = prefs.smoothTransition
         binding.smoothSwitch.setOnCheckedChangeListener { _, checked -> prefs.smoothTransition = checked }
+        binding.skinButton.scaleOnFocus(1.05f)
+        binding.skinButton.text = "Colour skin: " + Skins.of(prefs.skin).label
+        binding.skinButton.setOnClickListener {
+            val skins = Skins.all
+            choose("Colour skin", skins.map { it.label }, skins.indexOfFirst { it.key == prefs.skin }) {
+                prefs.skin = skins[it].key
+                // Every open screen still wears the old colours: start again from the main menu.
+                startActivity(Intent(this, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            }
+        }
         binding.bufferButton.scaleOnFocus(1.05f)
-        binding.bufferButton.setOnClickListener { prefs.vodBuffer = prefs.vodBuffer.next(); showBuffer(prefs) }
+        binding.bufferButton.setOnClickListener {
+            val modes = app.xtrmeplayer.data.BufferMode.values().toList()
+            choose("Movie and series buffering", modes.map { it.label }, modes.indexOf(prefs.vodBuffer)) { prefs.vodBuffer = modes[it]; showBuffer(prefs) }
+        }
         showBuffer(prefs)
         binding.keysButton.scaleOnFocus(1.05f)
         binding.keysButton.setOnClickListener { startActivity(Intent(this, KeysActivity::class.java)) }
         binding.previewDelay.scaleOnFocus(1.05f)
         binding.previewDelay.setOnClickListener {
             val steps = listOf(1, 2, 3, 5, 8, 10)
-            prefs.previewDelaySeconds = steps.firstOrNull { it > prefs.previewDelaySeconds } ?: steps.first()
-            showPreviewDelay(prefs)
+            choose("Wait before playing the highlighted channel", steps.map { "$it seconds" }, steps.indexOf(prefs.previewDelaySeconds)) {
+                prefs.previewDelaySeconds = steps[it]; showPreviewDelay(prefs)
+            }
         }
         showPreviewDelay(prefs)
         binding.resumeSwitch.isChecked = prefs.resumeLast
@@ -94,9 +108,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.askProvider.isChecked = prefs.askProviderAtStart
         binding.askProvider.setOnCheckedChangeListener { _, checked -> prefs.askProviderAtStart = checked }
         showStartIn(prefs)
+        binding.startIn.scaleOnFocus(1.05f)
         binding.startIn.setOnClickListener {
-            prefs.startIn = when (prefs.startIn) { "menu" -> "live"; "live" -> "last"; else -> "menu" }
-            showStartIn(prefs)
+            val keys = listOf("menu", "live", "last")
+            choose("Open the app on", listOf("The main menu", "Live TV", "The last section used"), keys.indexOf(prefs.startIn)) {
+                prefs.startIn = keys[it]; showStartIn(prefs)
+            }
         }
         binding.connTest.setOnClickListener { runConnectionTest() }
         refreshAdaptSwitch()
@@ -261,13 +278,22 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /** A list to choose from (the current choice ticked), instead of a button that steps through values when pressed. */
+    private fun choose(title: String, labels: List<String>, current: Int, pick: (Int) -> Unit) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setSingleChoiceItems(labels.toTypedArray(), current) { dialog, which -> pick(which); dialog.dismiss() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun showBuffer(prefs: AppPrefs) {
-        binding.bufferButton.text = "Movie and series buffering: ${prefs.vodBuffer.label}  (press to change)"
+        binding.bufferButton.text = "Movie and series buffering: ${prefs.vodBuffer.label}"
     }
 
     private fun showPreviewDelay(prefs: AppPrefs) {
         // Always selectable (a greyed-out button cannot be reached with the remote); the label says when previewing is off.
-        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s  (press to change)" +
+        binding.previewDelay.text = "Wait before playing: ${prefs.previewDelaySeconds} s" +
             if (prefs.previewOnFocus) "" else "  \u00B7  preview is off, turn it on above"
     }
 
