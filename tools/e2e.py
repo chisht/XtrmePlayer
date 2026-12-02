@@ -279,6 +279,12 @@ def run():
     shell("input", "dpad", "keyevent", "22", check=False)  # RIGHT
     root, _ = wait_for("programme list", lambda r: find(r, "time") is not None and find(r, "detailTitle") is None, 15)
     check("Right from the channel list opens the programme list (replays and what is next)", root is not None, "; ".join(texts())[:250])
+    # Up on the first programme stays in the list (it used to jump to a channel row).
+    for _ in range(12):
+        shell("input", "dpad", "keyevent", "19", check=False)
+        time.sleep(0.3)
+    time.sleep(0.8)
+    check("Up past the first programme stays in the programme list", find(dump(), "time") is not None and find(dump(), "detailTitle") is None, "; ".join(texts())[:200])
     shell("input", "dpad", "keyevent", "21", check=False)  # LEFT
     root, _ = wait_for("details again", lambda r: find(r, "detailTitle") is not None, 10)
     check("Left closes the programme list and shows the details again", root is not None, "; ".join(texts())[:250])
