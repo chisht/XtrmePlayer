@@ -80,9 +80,9 @@ class SearchActivity : ThemedActivity() {
     }
 
     /** Full screen on a channel: if the preview is already playing it, hand that stream over (no second connection, no black gap). */
-    private fun openFullScreen(channel: app.xtrmeplayer.data.Channel) {
+    private fun openFullScreen(channel: app.xtrmeplayer.data.Channel, among: List<String>? = null) {
         if (mini.active && mini.channel?.id == channel.id) mini.handOff() else mini.release()
-        startActivity(PlayerActivity.channelIntent(this, channel.id, "*", false))
+        startActivity(if (among != null) PlayerActivity.channelIntent(this, channel.id, among) else PlayerActivity.channelIntent(this, channel.id, "*", false))
     }
 
     override fun onStart() { super.onStart(); mini.resume() }
@@ -225,9 +225,10 @@ class SearchActivity : ThemedActivity() {
         val rows = mutableListOf<Row>()
         val channels = db.searchChannels(q, hide, limit = 2000)
         if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
+        val among = channels.map { it.id }
         channels.forEach { c ->
             rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch", preview = Row.Preview(c)) {
-                remember(); openFullScreen(c)
+                remember(); openFullScreen(c, among)
             }
         }
         val movies = db.searchMedia("movies", q, hide, limit = 2000)
