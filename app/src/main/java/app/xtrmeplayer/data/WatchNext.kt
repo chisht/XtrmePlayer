@@ -63,7 +63,24 @@ object WatchNext {
                         link(provider, "episode", id, show, seriesId))
                 }
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            // Say why in the problem report (Settings): a refused write is otherwise invisible.
+            CrashLog.note(context, "Continue Watching could not be updated", e)
+        }
+    }
+
+    /** Adds a sample entry and says what happened, for the Settings test button. */
+    fun selfTest(context: Context): String = try {
+        val provider = ProviderState.activeId(context)
+        publish(context, "$provider:test", TvContractCompat.WatchNextPrograms.TYPE_MOVIE, WATCH_NEXT_CONTINUE, "XtrmePlayer test entry", "",
+            120_000, 3_600_000, link(provider, "movie", "0", "Test"))
+        val count = context.contentResolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, arrayOf(TvContractCompat.WatchNextPrograms.COLUMN_TITLE), null, null, null)
+            ?.use { it.count } ?: -1
+        "Added a test entry named \"XtrmePlayer test entry\". Entries from this app in the system now: $count.\n\n" +
+            "If it does not appear on the Google TV home screen (it can take a minute), open Settings > Accounts & Sign In > your account > " +
+            "Apps / Continue watching, and make sure XtrmePlayer is allowed to add to it."
+    } catch (e: Exception) {
+        "Could not add it: ${e.javaClass.simpleName}: ${e.message}"
     }
 
     private const val WATCH_NEXT_CONTINUE = 0

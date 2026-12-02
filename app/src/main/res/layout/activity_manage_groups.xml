@@ -6,6 +6,7 @@
     <TextView android:id="@+id/hint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:layout_marginBottom="10dp" android:textColor="?attr/xpTextMuted" android:textSize="12sp" android:text="Tick the groups you want, then press Hide selected or Show selected. Hidden groups are marked." />
     <androidx.recyclerview.widget.RecyclerView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false" android:paddingBottom="8dp" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+        <Button android:id="@+id/tickMenu" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tick groups\u2026" android:layout_marginEnd="10dp" />
         <Button android:id="@+id/hideSelected" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Hide selected" android:layout_marginEnd="10dp" />
         <Button android:id="@+id/showSelected" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Show selected" android:layout_marginEnd="10dp" />
         <Button android:id="@+id/clearSelection" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Clear ticks" android:layout_marginEnd="10dp" />

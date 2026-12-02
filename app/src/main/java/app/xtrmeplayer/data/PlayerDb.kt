@@ -380,7 +380,7 @@ private fun Cursor.media(table: String) = MediaItem(
     adult = int(if (table == "movies") 8 else 7) != 0,
 )
 private fun Cursor.watchState() = WatchState(string(0), string(1), getLong(2), getLong(3), getInt(4) != 0, getLong(5), string(6))
-private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), string(3), string(4))
+private fun Cursor.programme() = Programme(string(0), getLong(1), getLong(2), EpgTitle.clean(string(3)), string(4))
 
 /** Normalises a channel name for guide matching: "UK | BBC One HD" and "BBC One" both become "bbcone". */
 fun epgName(raw: String): String {

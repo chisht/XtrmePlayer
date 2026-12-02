@@ -128,6 +128,16 @@ class XmlTvImporter(private val db: PlayerDb) {
             if (count == 0) throw XtreamException("The guide file contained no current programmes for your channels")
             commit()
             begin()
+            // Most providers' guide files start at "now", so every import would erase the past and catch-up would only reach
+            // back to the time of the last update. Keep what already aired (within the archive window) from the old table,
+            // for each channel only the part older than anything the new file has.
+            sqlite.execSQL(
+                "INSERT INTO programmes_new(channel,start,stop,title,description) " +
+                    "SELECT p.channel,p.start,p.stop,p.title,p.description FROM programmes p " +
+                    "LEFT JOIN (SELECT channel, MIN(start) AS first FROM programmes_new GROUP BY channel) n ON n.channel=p.channel " +
+                    "WHERE p.stop>=? AND p.stop<=? AND p.start < COALESCE(n.first, ?)",
+                arrayOf(now - KEEP_PAST_MS, now, now),
+            )
             sqlite.execSQL("DROP TABLE programmes")
             sqlite.execSQL("ALTER TABLE programmes_new RENAME TO programmes")
             sqlite.execSQL("DROP TABLE epg_names")

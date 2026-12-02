@@ -21,6 +21,7 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
     private val remote = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
     private val archiveCache = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val archiveNoted = ConcurrentHashMap.newKeySet<String>()
     private val gate = Semaphore(3)
 
     private fun client(): XtreamClient? = try {
@@ -33,6 +34,22 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
     /** Fast, main-thread-safe lookup: guide first, then whatever the provider already told us. */
     fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> =
         db.nowNext(channel, now).ifEmpty { cached(channel, now).take(2) }
+
+    // Now/next for each channel, kept for a short while: a long list asks for the same rows again and again while it is
+    // scrolled, and each answer is a database query (and the provider fallback a network request).
+    private val nowNextCache = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
+
+    /** The remembered now/next for [channel], or null when it has to be looked up (see [loadNowNext]). Cheap and safe on the main thread. */
+    fun cachedNowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme>? =
+        nowNextCache[channel.id]?.takeIf { it.first > now }?.second
+
+    /** Looks up now/next (database, then the provider's answer if there is one) and remembers it. Call off the main thread. */
+    fun loadNowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> {
+        val list = nowNext(channel, now)
+        val until = minOf(list.firstOrNull()?.stop ?: Long.MAX_VALUE, now + (if (list.isEmpty()) 30_000L else 120_000L))
+        nowNextCache[channel.id] = until to list
+        return list
+    }
 
     /** True when a provider lookup could still add something for this channel. */
     fun canFetch(channel: Channel) = remote[channel.id] == null && db.epgKey(channel) == null
@@ -47,6 +64,7 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
                         try { client()?.shortEpg(channel.id, 8) ?: emptyList() } catch (_: Exception) { emptyList() }
                     }
                     remote[channel.id] = System.currentTimeMillis() to listing
+                    nowNextCache.remove(channel.id)
                 }
                 onDone()
             } finally { inFlight.remove(channel.id) }
@@ -72,6 +90,13 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
             gate.withPermit { try { client()?.archiveEpg(channel.id) ?: emptyList() } catch (_: Exception) { emptyList() } }
         }
         archiveCache[channel.id] = now to listing
+        // Once per channel per run: what the provider's archive listing gave, so a catch-up that stops short can be explained.
+        if (archiveNoted.add(channel.id)) {
+            val earliest = listing.minByOrNull { it.start }?.start
+            CrashLog.note(appContext, "Archive listing for ${channel.name}: ${listing.size} programmes, earliest " +
+                (earliest?.let { java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "none") +
+                "; the channel's archive is ${if (channel.archiveDays > 0) "${channel.archiveDays} days" else "of unknown length"}")
+        }
         return listing
     }
 

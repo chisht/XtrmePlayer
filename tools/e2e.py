@@ -272,13 +272,23 @@ def run():
     time.sleep(1.5)
     # A tap leaves the screen in touch mode: the first arrow key only gives the list focus. Move down and back up
     # first (as a D-pad device, like a real remote), then press Right.
-    shell("input", "dpad", "keyevent", "20", check=False)
-    time.sleep(0.6)
-    shell("input", "dpad", "keyevent", "19", check=False)
-    time.sleep(0.6)
+    # (The list wraps around now, so walk Down until the cursor is on News One rather than pressing Up.)
+    def on_news_one():
+        node = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
+        return node is not None and any(d.get("text") == "News One" for d in node.iter())
+    for _ in range(70):
+        shell("input", "dpad", "keyevent", "20", check=False)
+        time.sleep(0.4)
+        if on_news_one(): break
     shell("input", "dpad", "keyevent", "22", check=False)  # RIGHT
     root, _ = wait_for("programme list", lambda r: find(r, "time") is not None and find(r, "detailTitle") is None, 15)
     check("Right from the channel list opens the programme list (replays and what is next)", root is not None, "; ".join(texts())[:250])
+    # Up on the first programme stays in the list (it used to jump to a channel row).
+    for _ in range(12):
+        shell("input", "dpad", "keyevent", "19", check=False)
+        time.sleep(0.3)
+    time.sleep(0.8)
+    check("Up past the first programme stays in the programme list", find(dump(), "time") is not None and find(dump(), "detailTitle") is None, "; ".join(texts())[:200])
     shell("input", "dpad", "keyevent", "21", check=False)  # LEFT
     root, _ = wait_for("details again", lambda r: find(r, "detailTitle") is not None, 10)
     check("Left closes the programme list and shows the details again", root is not None, "; ".join(texts())[:250])
@@ -353,6 +363,20 @@ def run():
     root = dump()
     names = [n.get("text") for n in nodes(root) if rid(n) == "title" and n.get("text")]
     check("choosing the News group lists only its channels", "News One" in names and "Cartoons" not in names, str(names))
+    # Up from the first channel wraps to the last, and Down from the last wraps back (like the full-screen player).
+    def focused_names():
+        node = next((n for n in nodes(dump()) if n.get("focused") == "true"), None)
+        return [d.get("text", "") for d in node.iter()] if node is not None else []
+    shell("input", "dpad", "keyevent", "20", check=False)  # a tap leaves touch mode: this arrow only focuses the first row
+    time.sleep(1)
+    shell("input", "dpad", "keyevent", "19", check=False)  # UP from the first channel
+    time.sleep(1.5)
+    up_names = focused_names()
+    check("Up from the first channel in the list goes to the last", any("News Two" in t for t in up_names), "focused: %s" % up_names[:3])
+    shell("input", "dpad", "keyevent", "20", check=False)  # DOWN from the last channel
+    time.sleep(1.5)
+    down_names = focused_names()
+    check("Down from the last channel goes back to the first", "News One" in down_names, "focused: %s" % down_names[:3])
     # First OK on a channel plays it in the mini player beside the list; OK again goes full screen.
     tap(find(root, "title", text="News One"))
     end = time.time() + 25
@@ -410,10 +434,12 @@ def run():
     check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
     resumed = shell("dumpsys", "activity", "activities", check=False)
     check("player activity is on screen", "PlayerActivity" in resumed)
-    # The subtitles button opens the subtitles and audio menu (the test stream has no subtitle track, so it says Off).
+    # The subtitles button opens the options menu, which starts with the subtitle and audio choices (the test stream has no
+    # subtitle track, so subtitles say Off) and also has the channel entries and the fixed Settings / Back to main menu.
     key(175)  # KEYCODE_CAPTIONS
-    root, _ = wait_for("subtitles menu", lambda r: find(r, None, contains="Subtitles: Off") is not None, 10)
-    check("the subtitles button opens the subtitles and audio menu", root is not None, "; ".join(texts())[:200])
+    root, _ = wait_for("options menu with subtitles", lambda r: find(r, None, contains="Subtitles: Off") is not None, 10)
+    check("the subtitles button opens the options menu with the subtitle and audio entries", root is not None and
+          any("favourite" in t.lower() for t in texts(root)) and any(t == "Back to main menu" for t in texts(root)), "; ".join(texts())[:250])
     key(4)  # closes the menu, not the player
     time.sleep(1)
     key(4)  # back
@@ -441,9 +467,26 @@ def run():
     time.sleep(2)
 
     # ---------------------------------------------------------------- guide screen (grid + mini player)
+    # The guide opens on the channel played last, not on the first channel of the group: play the last one (News Two).
+    open_section("hubLive")
+    show_groups()
+    tap(find(dump(), "title", text="News"))
+    root, _ = wait_for("News channels", lambda r: find(r, "title", text="UK | News Two HD") is not None, 15)
+    tap(find(root, "title", text="UK | News Two HD"))
+    time.sleep(2)
+    open_section("hubGuide")
+    root, _ = wait_for("guide on the last played channel", lambda r: find(r, "guideTime", contains="News Two") is not None, 25)
+    check("the TV guide opens on the channel that was played last, not the first of the group", root is not None, "; ".join(texts())[:250])
+    # The rest of the guide steps start from News One.
+    open_section("hubLive")
+    show_groups()
+    tap(find(dump(), "title", text="News"))
+    root, _ = wait_for("News channels", lambda r: find(r, "title", text="News One") is not None, 15)
+    tap(find(root, "title", text="News One"))
+    time.sleep(2)
     open_section("hubGuide")
     root, _ = wait_for("guide", lambda r: find(r, "guideTime", contains="News One") is not None and find(r, "guideTitle", contains="show") is not None, 25)
-    check("guide opens on the first channel of the group with its current programme", root is not None, "; ".join(texts())[:300])
+    check("guide opens on the channel that was played last, with its current programme", root is not None, "; ".join(texts())[:300])
     screenshot("guide")
     save_dump("guide")
     group_button = find(root, "groupButton") if root is not None else None

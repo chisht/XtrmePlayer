@@ -51,6 +51,10 @@ class SearchActivity : ThemedActivity() {
         setContentView(binding.root)
         binding.results.layoutManager = LinearLayoutManager(this)
         binding.results.adapter = adapter
+        // With more than one provider, say which one is being searched.
+        app.xtrmeplayer.data.CredentialStore(this).all().let { all ->
+            if (all.size > 1) all.firstOrNull { it.id == app.xtrmeplayer.data.ProviderState.activeId(this) }?.let { binding.searchHeading.text = "Search  \u00B7  ${it.name}" }
+        }
         binding.close.setOnClickListener { finish() }
         onBackPressedDispatcher.addCallback(this, closeSection)
         for (pill in listOf(binding.searchAll, binding.searchGuide)) pill.scaleOnFocus(1.06f)

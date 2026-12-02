@@ -98,7 +98,7 @@ class HubActivity : ThemedActivity() {
     private fun openSection(section: String) {
         if (section != "search") prefs.lastSection = section
         startActivity(when (section) {
-            "guide" -> GuideActivity.intent(this, prefs.lastGroupId.ifBlank { "*" }) // the group last browsed in Live TV
+            "guide" -> GuideActivity.intent(this, prefs.lastGroupId.ifBlank { "*" }, prefs.lastChannelId.ifBlank { null }) // the group and the channel last played
             "search" -> SearchActivity.intent(this)
             else -> MainActivity.intent(this, section)
         })

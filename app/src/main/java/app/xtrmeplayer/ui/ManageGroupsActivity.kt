@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.xtrmeplayer.R
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.GroupTicks
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.databinding.ActivityManageGroupsBinding
@@ -33,8 +34,9 @@ class ManageGroupsActivity : ThemedActivity() {
         setContentView(binding.root)
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
-        for (b in listOf(binding.kindButton, binding.hideSelected, binding.showSelected, binding.clearSelection, binding.showChannels, binding.close)) b.scaleOnFocus(1.05f)
+        for (b in listOf(binding.tickMenu, binding.kindButton, binding.hideSelected, binding.showSelected, binding.clearSelection, binding.showChannels, binding.close)) b.scaleOnFocus(1.05f)
         binding.kindButton.setOnClickListener { kindIndex = (kindIndex + 1) % kinds.size; ticked.clear(); load() }
+        binding.tickMenu.setOnClickListener { openTickMenu() }
         binding.hideSelected.setOnClickListener { apply(hide = true) }
         binding.showSelected.setOnClickListener { apply(hide = false) }
         binding.clearSelection.setOnClickListener { ticked.clear(); adapter.notifyDataSetChanged() }
@@ -57,6 +59,49 @@ class ManageGroupsActivity : ThemedActivity() {
         }
     }
 
+    /** Tick many groups at once: by tag ("FR |", "UK |"), by alphabet, or by a word in the name. */
+    private fun openTickMenu() {
+        val groups = adapter.groups()
+        if (groups.isEmpty()) return
+        showOptions(this, "Tick groups", listOf(
+            Option("By tag (FR, UK, AR ...)") { pickPrefixes(groups) },
+            Option("Names in other alphabets (Arabic, Cyrillic, Asian ...)") {
+                tick(groups.filter { GroupTicks.otherAlphabet(it.name) }, "in other alphabets")
+            },
+            Option("Names containing a word ...") { askWord(groups) },
+            Option("All groups") { tick(groups, "") },
+        ), withSettings = false)
+    }
+
+    private fun pickPrefixes(groups: List<Category>) {
+        val found = GroupTicks.prefixes(groups.map { it.name })
+        if (found.isEmpty()) { Toast.makeText(this, "No tags like \"FR |\" found in these group names", Toast.LENGTH_LONG).show(); return }
+        val chosen = BooleanArray(found.size)
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Tick the groups with these tags")
+            .setMultiChoiceItems(found.map { "${it.first}  (${it.second})" }.toTypedArray(), chosen) { _, which, checked -> chosen[which] = checked }
+            .setPositiveButton("Tick them") { _, _ ->
+                val tags = found.filterIndexed { i, _ -> chosen[i] }.map { it.first }.toSet()
+                tick(groups.filter { GroupTicks.prefixOf(it.name) in tags }, "with those tags")
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun askWord(groups: List<Category>) {
+        val input = android.widget.EditText(this).apply { setSingleLine(); hint = "e.g. Arabic, XXX, Kids" }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Tick groups whose name contains").setView(input)
+            .setPositiveButton("Tick them") { _, _ ->
+                val word = input.text.toString().trim()
+                if (word.isNotEmpty()) tick(groups.filter { it.name.contains(word, ignoreCase = true) }, "containing \"$word\"")
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun tick(matching: List<Category>, what: String) {
+        ticked += matching.map { it.id }
+        adapter.notifyDataSetChanged()
+        Toast.makeText(this, if (matching.isEmpty()) "No groups $what" else "${matching.size} groups ticked. Now choose Hide selected.", Toast.LENGTH_LONG).show()
+    }
+
     private fun refreshChannelsButton() {
         val n = prefs.hiddenChannels.size
         binding.showChannels.text = if (n == 0) "Show hidden channels" else "Show hidden channels ($n)"
@@ -77,6 +122,7 @@ class ManageGroupsActivity : ThemedActivity() {
     private inner class Adapter : RecyclerView.Adapter<Adapter.Holder>() {
         private var items = listOf<Category>()
         fun submit(list: List<Category>) { items = list; notifyDataSetChanged() }
+        fun groups(): List<Category> = items
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val box = CheckBox(parent.context).apply {

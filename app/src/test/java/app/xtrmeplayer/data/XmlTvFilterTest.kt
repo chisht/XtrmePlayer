@@ -25,7 +25,13 @@ class XmlTvFilterTest {
     private fun programme(channel: String, minutes: Int, title: String) =
         """<programme start="${at(minutes)}" stop="${at(minutes + 30)}" channel="$channel"><title>$title</title></programme>"""
 
-    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); context.deleteDatabase("player.db"); db = PlayerDb.get(context) }
+    @Before fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase("player.db")
+        db = PlayerDb.get(context)
+        // An import keeps what already aired from the table it replaces, so every test starts from an empty guide.
+        db.writableDatabase.execSQL("DELETE FROM programmes")
+    }
     @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
 
     @Test fun keepsOnlyProgrammesForChannelsTheUserHas() {
@@ -56,5 +62,15 @@ class XmlTvFilterTest {
         assertEquals(12_000, kept)
         assertEquals(12_000L, db.programmeCount())
         assertEquals(listOf(5000, 10000), seen)
+    }
+
+    @Test fun keepsWhatAlreadyAiredWhenTheNextGuideFileStartsAtNow() {
+        fun guide(vararg items: String) = "<tv><channel id=\"a\"><display-name>BBC One</display-name></channel>${items.joinToString("")}</tv>"
+        XmlTvImporter(db).import(guide(programme("a", -120, "Earlier"), programme("a", 0, "Now")).byteInputStream(), now, wantedIds = setOf("a"), wantedNames = emptySet())
+        XmlTvImporter(db).import(guide(programme("a", 0, "Now"), programme("a", 30, "Next")).byteInputStream(), now, wantedIds = setOf("a"), wantedNames = emptySet())
+        val titles = db.readableDatabase.rawQuery("SELECT title FROM programmes ORDER BY start", null).use { c ->
+            generateSequence { if (c.moveToNext()) c.getString(0) else null }.toList()
+        }
+        assertEquals(listOf("Earlier", "Now", "Next"), titles) // the past survives the next import, nothing is doubled
     }
 }

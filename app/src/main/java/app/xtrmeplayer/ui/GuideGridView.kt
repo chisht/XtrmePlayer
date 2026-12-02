@@ -109,6 +109,47 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
     }
 
     private fun visibleRows(): Int = ((height - axisHeight) / rowHeight).toInt().coerceAtLeast(1)
+    private var drewMarquee = false
+    private var marqueeId = ""
+    private var marqueeFraction = 0f
+    private var marqueeAnim: android.animation.ValueAnimator? = null
+    private var marqueeTop = 0f
+    private var marqueeBottom = 0f
+
+    private fun drawScrollingName(canvas: Canvas, channel: Channel, top: Float, bottom: Float, full: Float, room: Float) {
+        drewMarquee = true
+        marqueeTop = top; marqueeBottom = bottom
+        if (marqueeId != channel.id) { stopMarquee(); marqueeId = channel.id }
+        if (marqueeAnim == null) {
+            marqueeAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = (((full - room) * 25).toLong() + 1500L).coerceAtLeast(2500L)
+                startDelay = 700
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener { marqueeFraction = it.animatedFraction; invalidate(0, marqueeTop.toInt(), channelColumn.toInt(), marqueeBottom.toInt() + 2) }
+                start()
+            }
+        }
+        // First 70% of each cycle scrolls to the end of the name; the rest holds, then it jumps back.
+        val offset = minOf(marqueeFraction / 0.7f, 1f) * (full - room)
+        canvas.save()
+        canvas.clipRect(dp(40f), top, channelColumn - dp(6f), bottom)
+        canvas.drawText(channel.name, dp(40f) - offset, top + rowHeight / 2 + dp(4f), label)
+        canvas.restore()
+    }
+
+    private fun stopMarquee() {
+        marqueeAnim?.cancel()
+        marqueeAnim = null
+        marqueeId = ""
+        marqueeFraction = 0f
+    }
+
+    override fun onDetachedFromWindow() {
+        stopMarquee()
+        super.onDetachedFromWindow()
+    }
+
     private fun visibleMs(): Long = ((width - channelColumn) / pxPerMinute * 60_000L).toLong()
 
     // ------------------------------------------------------------------ loading
@@ -262,6 +303,7 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
             t += slotMs
         }
 
+        drewMarquee = false
         for (i in 0..rows) {
             val index = firstRow + i
             val channel = channels.getOrNull(index) ?: break
@@ -295,9 +337,17 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
             label.color = colours.muted
             canvas.drawText(if (channel.number > 0) channel.number.toString() else "", dp(8f), top + rowHeight / 2 + dp(4f), label)
             label.color = if (selectedRow) colours.text else colours.secondary
-            val name = TextUtils.ellipsize(channel.name, label, channelColumn - dp(56f), TextUtils.TruncateAt.END)
-            canvas.drawText(name, 0, name.length, dp(40f), top + rowHeight / 2 + dp(4f), label)
+            val room = channelColumn - dp(56f)
+            val full = label.measureText(channel.name)
+            if (selectedRow && full > room) {
+                // The selected channel's name is too long for the column: it scrolls (a pause at each end), like the lists.
+                drawScrollingName(canvas, channel, top, bottom, full, room)
+            } else {
+                val name = TextUtils.ellipsize(channel.name, label, room, TextUtils.TruncateAt.END)
+                canvas.drawText(name, 0, name.length, dp(40f), top + rowHeight / 2 + dp(4f), label)
+            }
         }
+        if (!drewMarquee) stopMarquee()
 
         // "now" line
         val nowX = channelColumn + (now - timeStart) / 60_000f * pxPerMinute

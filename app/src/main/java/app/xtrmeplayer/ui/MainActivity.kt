@@ -238,7 +238,7 @@ class MainActivity : ThemedActivity() {
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
     // The guide opens in the live group being browsed, not the whole lineup.
-    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*"))
+    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*", if (mode == "live") prefs.lastChannelId.ifBlank { null } else null))
 
     private fun selectMode(value: String) {
         mode = value; categoryId = "*"; lastItemPos = -1
@@ -534,6 +534,34 @@ class MainActivity : ThemedActivity() {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && !groupsShown && !scheduleOpen && focus != null && isInside(focus, binding.items)) { showScheduleList(); return true }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && scheduleOpen && focus != null && isInside(focus, binding.liveSchedule)) { hideScheduleList(); return true }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && mode == "live" && focus != null && isInside(focus, binding.livePanel)) return true // nothing further right
+        }
+        // In the programme list, Up on the first entry and Down on the last stay put. Otherwise Android moves the cursor to
+        // whichever channel row is nearest, which is not the channel the list belongs to.
+        if (scheduleOpen && event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            val focus = currentFocus
+            val row = binding.liveSchedule.focusedChild
+            if (focus != null && row != null && isInside(focus, binding.liveSchedule)) {
+                val at = binding.liveSchedule.getChildAdapterPosition(row)
+                val last = (binding.liveSchedule.adapter?.itemCount ?: 1) - 1
+                if ((event.keyCode == KeyEvent.KEYCODE_DPAD_UP && at <= 0) || (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && at >= last)) return true
+            }
+        }
+        // Up from the first channel goes to the last, and Down from the last to the first, as in the full-screen player.
+        if (mode == "live" && !groupsShown && !scheduleOpen && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            val focus = currentFocus
+            val row = binding.items.focusedChild
+            val count = binding.items.adapter?.itemCount ?: 0
+            if (focus != null && row != null && isInside(focus, binding.items) && count > 1) {
+                val at = binding.items.getChildAdapterPosition(row)
+                val target = when {
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_UP && at == 0 -> count - 1
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && at == count - 1 -> 0
+                    else -> -1
+                }
+                if (target >= 0) { lastItemPos = target; restoreItemFocus(target); return true }
+            }
         }
         if (mode == "live" && event.action == KeyEvent.ACTION_DOWN) {
             val focus = currentFocus

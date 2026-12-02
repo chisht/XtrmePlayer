@@ -63,7 +63,7 @@ class XtreamClient(
             val start = item.value("start_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
             val stop = item.value("stop_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
             val title = decodeText(item.value("title"))
-            if (title.isBlank()) null else Programme(streamId, start, stop, title, decodeText(item.value("description")))
+            if (title.isBlank()) null else Programme(streamId, start, stop, app.xtrmeplayer.data.EpgTitle.clean(title), decodeText(item.value("description")))
         }.sortedBy { it.start }
     }
 
@@ -75,7 +75,7 @@ class XtreamClient(
             val start = item.value("start_timestamp").toLongOrNull()?.times(1000) ?: return@mapNotNull null
             val stop = item.value("stop_timestamp").toLongOrNull()?.times(1000) ?: (start + 30 * 60_000L)
             val title = decodeText(item.value("title"))
-            if (title.isBlank()) null else Programme(streamId, start, stop, title, decodeText(item.value("description")))
+            if (title.isBlank()) null else Programme(streamId, start, stop, app.xtrmeplayer.data.EpgTitle.clean(title), decodeText(item.value("description")))
         }.sortedBy { it.start }
     }
 

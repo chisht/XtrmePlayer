@@ -57,6 +57,17 @@ class SettingsActivity : ThemedActivity() {
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
         binding.smoothSwitch.isChecked = prefs.smoothTransition
         binding.smoothSwitch.setOnCheckedChangeListener { _, checked -> prefs.smoothTransition = checked }
+        val sizes = listOf(0.85f to "Small", 1.0f to "Normal", 1.15f to "Large", 1.3f to "Extra large")
+        fun sizeLabel() = "Text size: " + (sizes.firstOrNull { it.first == prefs.textScale }?.second ?: "Normal")
+        binding.textSizeButton.scaleOnFocus(1.05f)
+        binding.textSizeButton.text = sizeLabel()
+        binding.textSizeButton.setOnClickListener {
+            choose("Text size (smaller fits long channel names)", sizes.map { it.second }, sizes.indexOfFirst { it.first == prefs.textScale }) {
+                prefs.textScale = sizes[it].first
+                // Every open screen still has the old size: start again from the main menu.
+                startActivity(Intent(this, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            }
+        }
         binding.skinButton.scaleOnFocus(1.05f)
         binding.skinButton.text = "Colour skin: " + Skins.of(prefs.skin).label
         binding.skinButton.setOnClickListener {
@@ -102,6 +113,11 @@ class SettingsActivity : ThemedActivity() {
             val rest = if (current != null) store.remove(current.id) else emptyList()
             if (rest.isNotEmpty()) app.xtrmeplayer.data.ProviderSwitch.activate(this, rest.first().id)
             else startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        }
+        binding.watchNextTest.scaleOnFocus(1.05f)
+        binding.watchNextTest.setOnClickListener {
+            val result = app.xtrmeplayer.data.WatchNext.selfTest(this)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Continue Watching test").setMessage(result).setPositiveButton("OK", null).show()
         }
         binding.watchNextSwitch.isChecked = prefs.watchNext
         binding.watchNextSwitch.setOnCheckedChangeListener { _, checked -> prefs.watchNext = checked }

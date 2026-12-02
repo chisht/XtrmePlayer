@@ -89,6 +89,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watch_next", false)
         set(value) { prefs.edit().putBoolean("watch_next", value).apply() }
 
+    /** Text size: 0.85 (small), 1.0 (normal), 1.15 (large) or 1.3 (extra large). Long names fit better when it is smaller. */
+    var textScale: Float
+        get() = prefs.getFloat("text_scale", 1.0f)
+        set(value) { prefs.edit().putFloat("text_scale", value).apply() }
+
     /** The colour skin: "midnight" (the base), "black", "ocean", "amber" or "violet". */
     var skin: String
         get() = prefs.getString("skin", "midnight")!!
