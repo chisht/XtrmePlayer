@@ -36,14 +36,9 @@ open class ThemedActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
     }
 
-    override fun setContentView(view: android.view.View) {
-        super.setContentView(view)
-        withoutItemAnimations(view)
-    }
-
-    override fun setContentView(layoutResID: Int) {
-        super.setContentView(layoutResID)
-        withoutItemAnimations(window.decorView)
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        withoutItemAnimations(window.decorView) // the screen's views exist by now
     }
 
     /**
