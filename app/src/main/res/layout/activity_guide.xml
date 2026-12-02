@@ -1,7 +1,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?attr/xpBackground">
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false" android:background="?attr/xpBackground">
     <LinearLayout android:layout_width="match_parent" android:layout_height="66dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="40dp" android:paddingEnd="40dp">
-        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/guide" android:textSize="24sp" android:textStyle="bold" android:textColor="?attr/xpTextPrimary" />
+        <TextView android:id="@+id/guideHeading" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="@string/guide" android:textSize="24sp" android:textStyle="bold" android:textColor="?attr/xpTextPrimary" />
         <TextView android:id="@+id/summary" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="24dp" android:textColor="?attr/xpTextMuted" android:textSize="12sp" />
         <Button android:id="@+id/groupButton" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginEnd="10dp" android:text="Group" />
         <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="Back" />

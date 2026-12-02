@@ -44,6 +44,12 @@ class GuideActivity : ThemedActivity(), GuideGridView.Listener {
         binding = ActivityGuideBinding.inflate(layoutInflater)
         setContentView(binding.root)
         mini = MiniPlayer(this, binding.guideMini, binding.guideMiniHint)
+        // With more than one provider, say which one this guide is for.
+        app.xtrmeplayer.data.CredentialStore(this).all().let { all ->
+            if (all.size > 1) all.firstOrNull { it.id == app.xtrmeplayer.data.ProviderState.activeId(this) }?.let {
+                binding.guideHeading.text = "${getString(app.xtrmeplayer.R.string.guide)}  \u00B7  ${it.name}"
+            }
+        }
         // Back from full screen on another channel (channel up/down there): put the cursor on the channel that is playing.
         mini.onAdopted = { channel -> binding.grid.selectChannel(channel.id) }
         binding.close.setOnClickListener { finish() }
