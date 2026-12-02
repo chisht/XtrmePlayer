@@ -91,9 +91,9 @@ class PlayerActivity : ThemedActivity() {
             onRecall = { recall() },
         )
     }
-    private val hideOverlay = Runnable { binding.channelOverlay.visibility = View.GONE; closeOverlayOnBack.isEnabled = false }
+    private val hideOverlay: Runnable = Runnable { binding.channelOverlay.visibility = View.GONE; closeOverlayOnBack.isEnabled = false }
     // Back while the channel bar is showing only removes the bar; the next Back leaves full screen.
-    private val closeOverlayOnBack = object : androidx.activity.OnBackPressedCallback(false) {
+    private val closeOverlayOnBack: androidx.activity.OnBackPressedCallback = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() { binding.channelOverlay.removeCallbacks(hideOverlay); hideOverlay.run() }
     }
 
