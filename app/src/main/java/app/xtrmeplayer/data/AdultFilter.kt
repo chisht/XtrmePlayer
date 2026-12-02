@@ -89,6 +89,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watch_next", false)
         set(value) { prefs.edit().putBoolean("watch_next", value).apply() }
 
+    /** The colour skin: "midnight" (the base), "black", "ocean", "amber" or "violet". */
+    var skin: String
+        get() = prefs.getString("skin", "midnight")!!
+        set(value) { prefs.edit().putString("skin", value).apply() }
+
     /** Subtitle and audio language picked last (a language code), applied to the next stream. Empty: the stream's own default. */
     var subtitleLanguage: String
         get() = prefs.getString("subtitle_lang", "")!!
