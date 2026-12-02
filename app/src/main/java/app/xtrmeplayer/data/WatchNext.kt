@@ -114,6 +114,9 @@ object WatchNext {
 
     private fun publish(context: Context, internalId: String, type: Int, watchNextType: Int, label: String, image: String,
                         position: Long, duration: Long, uri: Uri) {
+        // One entry per item: a second publish of the same thing (the Settings test pressed twice, a film stopped again)
+        // replaced nothing before and showed up twice on the home screen.
+        remove(context, internalId)
         val intent = Intent(Intent.ACTION_VIEW, uri).setPackage(context.packageName)
         val program = WatchNextProgram.Builder()
             .setType(type)
@@ -132,7 +135,7 @@ object WatchNext {
         program.setPosterArtUri(if (image.startsWith("http")) Uri.parse(image)
             else Uri.parse("android.resource://${context.packageName}/drawable/banner"))
         context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.build().toContentValues())
-        publishToChannel(context, internalId, type, label, image, position, duration, intent)
+        // Entries go to Continue Watching only: also filling the app's own channel showed every title twice on the home screen.
     }
 
     private fun publishToChannel(context: Context, internalId: String, type: Int, label: String, image: String,

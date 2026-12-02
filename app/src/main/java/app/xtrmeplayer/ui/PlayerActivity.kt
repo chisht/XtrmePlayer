@@ -197,7 +197,7 @@ class PlayerActivity : ThemedActivity() {
     private fun ensurePlayer(vod: Boolean = false): ExoPlayer {
         player?.let { return it }
         val buffer = if (vod) AppPrefs(this).vodBuffer else app.xtrmeplayer.data.BufferMode.NORMAL
-        return PlayerFactory.build(applicationContext, client.credentials.userAgent, buffer).also { attach(it) }
+        return PlayerFactory.build(applicationContext, client.credentials.userAgent, buffer, live = !vod).also { attach(it) }
     }
 
     /** Uses [exo] for the picture: a fresh player, or the stream the mini player handed over. */

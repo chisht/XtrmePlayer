@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object PlayerFactory {
     /** [buffer] only changes how much is loaded ahead; leave it at Normal for live TV. */
-    fun build(context: Context, userAgent: String, buffer: app.xtrmeplayer.data.BufferMode = app.xtrmeplayer.data.BufferMode.NORMAL): ExoPlayer {
+    fun build(context: Context, userAgent: String, buffer: app.xtrmeplayer.data.BufferMode = app.xtrmeplayer.data.BufferMode.NORMAL, live: Boolean = false): ExoPlayer {
         val http = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 chain.proceed(chain.request().newBuilder()
@@ -25,7 +25,20 @@ object PlayerFactory {
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .build()
+        // Live TV: start playing after a fraction of a second of video (the default waits for 2.5 s), which is most of the
+        // delay when changing channels. Transport streams also start on a non-IDR keyframe and detect frames without
+        // access-unit delimiters, so the picture does not wait for the next full keyframe.
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setTsExtractorFlags(
+            androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+                androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
         val builder = ExoPlayer.Builder(context)
+        if (buffer.isDefault && live) {
+            builder.setLoadControl(
+                androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(10_000, 30_000, 600, 2_000)
+                    .build(),
+            )
+        }
         if (!buffer.isDefault) {
             builder.setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
@@ -36,7 +49,7 @@ object PlayerFactory {
             )
         }
         return builder
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http), extractors))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()

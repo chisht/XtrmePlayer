@@ -43,7 +43,7 @@ object TrackMenu {
         val subtitleNow = if (textOff) "Off" else text.firstOrNull { it.isSelected }?.let { label(it, text.indexOf(it)) } ?: "Off"
         val audioNow = audio.firstOrNull { it.isSelected }?.let { label(it, audio.indexOf(it)) } ?: "Default"
         return listOf(
-            Option("Subtitles: $subtitleNow") {
+            Option("Subtitles: $subtitleNow  (${if (text.isEmpty()) "none available" else "${text.size} available"})") {
                 if (text.isEmpty()) Toast.makeText(activity, "This stream has no subtitles", Toast.LENGTH_LONG).show()
                 else pick(activity, "Subtitles", listOf("Off") + text.mapIndexed { i, g -> label(g, i) }, if (textOff) 0 else text.indexOfFirst { it.isSelected } + 1) { which ->
                     val prefs = AppPrefs(activity)
@@ -59,7 +59,7 @@ object TrackMenu {
                     }
                 }
             },
-            Option("Audio language: $audioNow") {
+            Option("Audio language: $audioNow  (${audio.size} available)") {
                 if (audio.size < 2) Toast.makeText(activity, "This stream has only one audio track", Toast.LENGTH_LONG).show()
                 else pick(activity, "Audio language", audio.mapIndexed { i, g -> label(g, i) }, audio.indexOfFirst { it.isSelected }) { which ->
                     val group = audio[which]
