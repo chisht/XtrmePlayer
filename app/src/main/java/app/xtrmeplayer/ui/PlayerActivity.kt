@@ -91,7 +91,11 @@ class PlayerActivity : ThemedActivity() {
             onRecall = { recall() },
         )
     }
-    private val hideOverlay = Runnable { binding.channelOverlay.visibility = View.GONE }
+    private val hideOverlay = Runnable { binding.channelOverlay.visibility = View.GONE; closeOverlayOnBack.isEnabled = false }
+    // Back while the channel bar is showing only removes the bar; the next Back leaves full screen.
+    private val closeOverlayOnBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { binding.channelOverlay.removeCallbacks(hideOverlay); hideOverlay.run() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,6 +106,7 @@ class PlayerActivity : ThemedActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         savedInstanceState?.let { position = it.getInt(STATE_POSITION) }
         // Hold the grow-from-the-mini-window animation until the picture is attached, but never for long.
+        onBackPressedDispatcher.addCallback(this, closeOverlayOnBack)
         postponeEnterTransition()
         binding.root.postDelayed({ startPostponedEnterTransition() }, 600)
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
@@ -354,6 +359,7 @@ class PlayerActivity : ThemedActivity() {
     private fun showOverlay() {
         refreshStreamInfo()
         binding.channelOverlay.visibility = View.VISIBLE
+        closeOverlayOnBack.isEnabled = currentLive
         binding.channelOverlay.removeCallbacks(hideOverlay)
         binding.channelOverlay.postDelayed(hideOverlay, 5000)
     }
