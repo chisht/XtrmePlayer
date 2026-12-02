@@ -21,6 +21,7 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
     private val remote = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
     private val archiveCache = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val archiveNoted = ConcurrentHashMap.newKeySet<String>()
     private val gate = Semaphore(3)
 
     private fun client(): XtreamClient? = try {
@@ -89,6 +90,13 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
             gate.withPermit { try { client()?.archiveEpg(channel.id) ?: emptyList() } catch (_: Exception) { emptyList() } }
         }
         archiveCache[channel.id] = now to listing
+        // Once per channel per run: what the provider's archive listing gave, so a catch-up that stops short can be explained.
+        if (archiveNoted.add(channel.id)) {
+            val earliest = listing.minByOrNull { it.start }?.start
+            CrashLog.note(appContext, "Archive listing for ${channel.name}: ${listing.size} programmes, earliest " +
+                (earliest?.let { java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "none") +
+                "; the channel's archive is ${if (channel.archiveDays > 0) "${channel.archiveDays} days" else "of unknown length"}")
+        }
         return listing
     }
 
