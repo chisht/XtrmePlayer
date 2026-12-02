@@ -70,6 +70,27 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         }
     }
 
+    /** A catch-up programme (an archive address) in the window, for previews. Not remembered as a channel. */
+    fun playUrl(url: String) {
+        channel = null
+        starting?.cancel()
+        starting = scope.launch {
+            val blocked = withContext(Dispatchers.IO) { ConnectionGate.blocked(context, ownOpen = player != null) }
+            if (blocked != null) {
+                release()
+                hint.text = blocked
+                hint.visibility = View.VISIBLE
+            } else {
+                retries = MAX_RETRIES // an archive stream that fails should say so, not loop
+                val exo = player ?: create()
+                exo.setMediaItem(PlayerFactory.liveItem(url))
+                exo.prepare()
+                exo.playWhenReady = true
+                hint.visibility = View.GONE
+            }
+        }
+    }
+
     private fun open(channel: Channel) {
         retries = 0
         val exo = player ?: create()
