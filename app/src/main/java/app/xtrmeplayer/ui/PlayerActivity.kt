@@ -261,13 +261,18 @@ class PlayerActivity : ThemedActivity() {
         }
     }
 
+    /** The options (context) menu: subtitles and audio first, then the channel's own entries; Settings and the rest are added at the end. */
     private fun openOptions() {
+        val tracks = player?.let { TrackMenu.options(this, it) } ?: emptyList()
+        if (!currentLive) {
+            showOptions(this, watchTitle.ifBlank { "Now playing" }, tracks + Option("Show progress and stream info") { binding.playerView.showController() })
+            return
+        }
         val channel = channels.getOrNull(position) ?: return
-        showOptions(this, channel.name, listOf(
+        showOptions(this, channel.name, tracks + listOf(
+            Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
             Option("Add or remove favourite") { toggleFavourite() },
             Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
-            Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
-            Option("Subtitles and audio language") { player?.let { TrackMenu.show(this, it) } },
         ))
     }
 
@@ -414,13 +419,11 @@ class PlayerActivity : ThemedActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // The subtitles button (or whatever is set in Remote keys) works for live TV, movies and episodes alike; Menu does too
-        // while watching a movie or episode, which has no options menu of its own.
+        // The subtitles button (or whatever is set in Remote keys) opens the options menu, which starts with the subtitle and
+        // audio choices; so does Menu while watching a movie or episode (live TV handles Menu further down).
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             val action = KeyMapStore.get(this).resolve(KeyContext.PLAYER, event.keyCode)
-            if (action == KeyAction.SUBTITLES || (action == KeyAction.PLAYER_OPTIONS && !currentLive)) {
-                player?.let { TrackMenu.show(this, it); return true }
-            }
+            if (action == KeyAction.SUBTITLES || (action == KeyAction.PLAYER_OPTIONS && !currentLive)) { openOptions(); return true }
         }
         if (event.action == KeyEvent.ACTION_DOWN) {
             android.util.Log.i("PlayerActivity", "key ${KeyEvent.keyCodeToString(event.keyCode)} repeat=${event.repeatCount} live=$currentLive position=$position of ${channels.size}")

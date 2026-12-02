@@ -31,14 +31,18 @@ object TrackMenu {
         player.trackSelectionParameters = builder.build()
     }
 
-    fun show(activity: AppCompatActivity, player: Player) {
+    /** The menu on its own (not used by the player any more: its options menu includes these entries). */
+    fun show(activity: AppCompatActivity, player: Player) = showOptions(activity, "Subtitles and audio", options(activity, player), withSettings = false)
+
+    /** "Subtitles: English" and "Audio language: English" as menu entries, to sit in the player's options menu. */
+    fun options(activity: AppCompatActivity, player: Player): List<Option> {
         val tracks = player.currentTracks
         val text = groups(tracks, C.TRACK_TYPE_TEXT)
         val audio = groups(tracks, C.TRACK_TYPE_AUDIO)
         val textOff = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) || text.none { it.isSelected }
         val subtitleNow = if (textOff) "Off" else text.firstOrNull { it.isSelected }?.let { label(it, text.indexOf(it)) } ?: "Off"
         val audioNow = audio.firstOrNull { it.isSelected }?.let { label(it, audio.indexOf(it)) } ?: "Default"
-        showOptions(activity, "Subtitles and audio", listOf(
+        return listOf(
             Option("Subtitles: $subtitleNow") {
                 if (text.isEmpty()) Toast.makeText(activity, "This stream has no subtitles", Toast.LENGTH_LONG).show()
                 else pick(activity, "Subtitles", listOf("Off") + text.mapIndexed { i, g -> label(g, i) }, if (textOff) 0 else text.indexOfFirst { it.isSelected } + 1) { which ->
@@ -64,7 +68,7 @@ object TrackMenu {
                     AppPrefs(activity).audioLanguage = group.getTrackFormat(0).language.orEmpty()
                 }
             },
-        ), withSettings = false)
+        )
     }
 
     private fun pick(activity: AppCompatActivity, title: String, labels: List<String>, current: Int, chosen: (Int) -> Unit) {

@@ -428,10 +428,12 @@ def run():
     check("player never requested an adult (or out-of-group) channel", not bad, str(bad))
     resumed = shell("dumpsys", "activity", "activities", check=False)
     check("player activity is on screen", "PlayerActivity" in resumed)
-    # The subtitles button opens the subtitles and audio menu (the test stream has no subtitle track, so it says Off).
+    # The subtitles button opens the options menu, which starts with the subtitle and audio choices (the test stream has no
+    # subtitle track, so subtitles say Off) and also has the channel entries and the fixed Settings / Back to main menu.
     key(175)  # KEYCODE_CAPTIONS
-    root, _ = wait_for("subtitles menu", lambda r: find(r, None, contains="Subtitles: Off") is not None, 10)
-    check("the subtitles button opens the subtitles and audio menu", root is not None, "; ".join(texts())[:200])
+    root, _ = wait_for("options menu with subtitles", lambda r: find(r, None, contains="Subtitles: Off") is not None, 10)
+    check("the subtitles button opens the options menu with the subtitle and audio entries", root is not None and
+          any("favourite" in t.lower() for t in texts(root)) and any(t == "Back to main menu" for t in texts(root)), "; ".join(texts())[:250])
     key(4)  # closes the menu, not the player
     time.sleep(1)
     key(4)  # back
