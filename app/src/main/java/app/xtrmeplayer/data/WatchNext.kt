@@ -3,6 +3,9 @@ package app.xtrmeplayer.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.tvprovider.media.tv.PreviewChannel
+import androidx.tvprovider.media.tv.PreviewChannelHelper
+import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import androidx.tvprovider.media.tv.WatchNextProgram
 
@@ -77,10 +80,33 @@ object WatchNext {
         val count = context.contentResolver.query(TvContractCompat.WatchNextPrograms.CONTENT_URI, arrayOf(TvContractCompat.WatchNextPrograms.COLUMN_TITLE), null, null, null)
             ?.use { it.count } ?: -1
         "Added a test entry named \"XtrmePlayer test entry\". Entries from this app in the system now: $count.\n\n" +
+            "The app's own home-screen channel is channel ${try { ensureChannel(context) } catch (e: Exception) { "(not created: ${e.message})" }}. " +
             "If it does not appear on the Google TV home screen (it can take a minute), open Settings > Accounts & Sign In > your account > " +
             "Apps / Continue watching, and make sure XtrmePlayer is allowed to add to it."
     } catch (e: Exception) {
         "Could not add it: ${e.javaClass.simpleName}: ${e.message}"
+    }
+
+    /**
+     * The app's own home-screen channel ("Continue watching"). Android TV lists an app under Customize channels only once it
+     * has published one, and it also gives Google TV a second place to show the same entries.
+     */
+    fun ensureChannel(context: Context): Long {
+        val prefs = context.getSharedPreferences("watchnext", Context.MODE_PRIVATE)
+        val saved = prefs.getLong("channel", -1L)
+        if (saved > 0) return saved
+        val icon = androidx.core.content.ContextCompat.getDrawable(context, app.xtrmeplayer.R.mipmap.ic_launcher)
+        val logo = android.graphics.Bitmap.createBitmap(160, 160, android.graphics.Bitmap.Config.ARGB_8888)
+        icon?.setBounds(0, 0, 160, 160)
+        icon?.draw(android.graphics.Canvas(logo))
+        val channel = PreviewChannel.Builder()
+            .setDisplayName("XtrmePlayer - continue watching")
+            .setAppLinkIntent(Intent(context, app.xtrmeplayer.ui.HubActivity::class.java))
+            .setLogo(logo)
+            .build()
+        val id = PreviewChannelHelper(context).publishDefaultChannel(channel)
+        prefs.edit().putLong("channel", id).apply()
+        return id
     }
 
     private const val WATCH_NEXT_CONTINUE = 0
@@ -102,11 +128,46 @@ object WatchNext {
             program.setDurationMillis(duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
             program.setLastPlaybackPositionMillis(position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         }
-        if (image.startsWith("http")) program.setPosterArtUri(Uri.parse(image))
+        // Google TV drops entries without a picture, so fall back to the app banner.
+        program.setPosterArtUri(if (image.startsWith("http")) Uri.parse(image)
+            else Uri.parse("android.resource://${context.packageName}/drawable/banner"))
         context.contentResolver.insert(TvContractCompat.WatchNextPrograms.CONTENT_URI, program.build().toContentValues())
+        publishToChannel(context, internalId, type, label, image, position, duration, intent)
+    }
+
+    private fun publishToChannel(context: Context, internalId: String, type: Int, label: String, image: String,
+                                 position: Long, duration: Long, intent: Intent) {
+        try {
+            val channel = ensureChannel(context)
+            removeFromChannel(context, internalId)
+            val program = PreviewProgram.Builder()
+                .setChannelId(channel)
+                .setType(type)
+                .setTitle(label)
+                .setInternalProviderId(internalId)
+                .setPosterArtAspectRatio(TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3)
+                .setIntent(intent)
+            if (duration > 0) {
+                program.setDurationMillis(duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+                program.setLastPlaybackPositionMillis(position.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            }
+            program.setPosterArtUri(if (image.startsWith("http")) Uri.parse(image)
+                else Uri.parse("android.resource://${context.packageName}/drawable/banner"))
+            context.contentResolver.insert(TvContractCompat.PreviewPrograms.CONTENT_URI, program.build().toContentValues())
+        } catch (e: Exception) {
+            CrashLog.note(context, "Home screen channel could not be updated", e)
+        }
+    }
+
+    private fun removeFromChannel(context: Context, internalId: String) {
+        context.contentResolver.delete(
+            TvContractCompat.PreviewPrograms.CONTENT_URI,
+            "${TvContractCompat.PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID}=?", arrayOf(internalId),
+        )
     }
 
     private fun remove(context: Context, internalId: String) {
+        try { removeFromChannel(context, internalId) } catch (_: Exception) {}
         context.contentResolver.delete(
             TvContractCompat.WatchNextPrograms.CONTENT_URI,
             "${TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID}=?", arrayOf(internalId),

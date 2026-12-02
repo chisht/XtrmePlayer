@@ -440,6 +440,9 @@ class PlayerActivity : ThemedActivity() {
             val action = KeyMapStore.get(this).resolve(KeyContext.PLAYER, event.keyCode)
             if (action == KeyAction.SUBTITLES || (action == KeyAction.PLAYER_OPTIONS && !currentLive)) { openOptions(); return true }
         }
+        // Holding OK opens the options menu, like the subtitles key. (The first repeat of the held key.)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 1 &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) { openOptions(); return true }
         if (event.action == KeyEvent.ACTION_DOWN) {
             android.util.Log.i("PlayerActivity", "key ${KeyEvent.keyCodeToString(event.keyCode)} repeat=${event.repeatCount} live=$currentLive position=$position of ${channels.size}")
         }

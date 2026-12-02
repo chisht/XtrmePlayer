@@ -6,9 +6,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
 /** Gentle zoom on focus so the selected card is obvious from across the room. */
+/** True while an arrow key is held down: focus changes then skip their animation so scrolling keeps up. */
+object FastKeys { @Volatile var held = false }
+
 fun View.scaleOnFocus(scale: Float = 1.035f, also: ((View, Boolean) -> Unit)? = null) {
     setOnFocusChangeListener { v, focused ->
-        v.animate().scaleX(if (focused) scale else 1f).scaleY(if (focused) scale else 1f).setDuration(120).start()
+        if (FastKeys.held) { v.animate().cancel(); v.scaleX = if (focused) scale else 1f; v.scaleY = v.scaleX }
+        else v.animate().scaleX(if (focused) scale else 1f).scaleY(if (focused) scale else 1f).setDuration(120).start()
         v.translationZ = if (focused) 8f else 0f
         also?.invoke(v, focused)
     }
