@@ -1,6 +1,6 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:clipChildren="false" android:background="?attr/xpBackground">
     <LinearLayout android:layout_width="match_parent" android:layout_height="66dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="40dp" android:paddingEnd="40dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Search" android:textSize="24sp" android:textStyle="bold" android:textColor="?attr/xpTextPrimary" />
+        <TextView android:id="@+id/searchHeading" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Search" android:textSize="24sp" android:textStyle="bold" android:textColor="?attr/xpTextPrimary" />
         <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:clipChildren="false">
             <TextView android:id="@+id/searchAll" style="@style/NavPill" android:text="Channels, movies &amp; series" />
             <TextView android:id="@+id/searchGuide" style="@style/NavPill" android:text="TV guide" />
