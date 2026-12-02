@@ -9,6 +9,10 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import app.xtrmeplayer.R
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import app.xtrmeplayer.data.Category
 import app.xtrmeplayer.data.Channel
 import app.xtrmeplayer.data.EpgRepository
@@ -67,11 +71,26 @@ class ChannelAdapter(
         val badge = app.xtrmeplayer.data.Catchup.badge(item)
         b.catchup.text = badge.orEmpty()
         b.catchup.visibility = if (badge != null) android.view.View.VISIBLE else android.view.View.GONE
-        bindProgramme(holder, item)
-        // Channels the XMLTV guide knows nothing about: ask the provider once, then refresh just this row.
-        epg.request(scope, item) {
-            val index = currentList.indexOfFirst { it.id == item.id }
-            if (index >= 0) notifyItemChanged(index, PAYLOAD_EPG)
+        // What is on now: from memory when it is there, otherwise looked up off the main thread. Looking it up while binding
+        // (a database query per row) is what made fast scrolling through a long list crawl while the guide was filling in.
+        holder.job?.cancel()
+        holder.boundId = item.id
+        val known = epg.cachedNowNext(item)
+        if (known != null) showProgramme(holder, known)
+        else {
+            showProgramme(holder, null, pending = true)
+            holder.job = scope.launch {
+                val list = withContext(Dispatchers.IO) { epg.loadNowNext(item) }
+                if (holder.boundId == item.id) showProgramme(holder, list)
+                // A channel the XMLTV guide knows nothing about: ask the provider, but only for rows that stay on screen.
+                if (list.isEmpty() && epg.canFetch(item)) {
+                    delay(500)
+                    epg.request(scope, item) {
+                        val index = currentList.indexOfFirst { it.id == item.id }
+                        if (index >= 0) notifyItemChanged(index, PAYLOAD_EPG)
+                    }
+                }
+            }
         }
         holder.itemView.setOnClickListener { onClick(item) }
         holder.itemView.onOptions { onOptions(item) }
@@ -84,15 +103,20 @@ class ChannelAdapter(
     }
 
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.contains(PAYLOAD_EPG)) bindProgramme(holder, getItem(position)) else super.onBindViewHolder(holder, position, payloads)
+        if (payloads.contains(PAYLOAD_EPG)) showProgramme(holder, epg.cachedNowNext(getItem(position)) ?: epg.nowNext(getItem(position))) else super.onBindViewHolder(holder, position, payloads)
     }
 
-    private fun bindProgramme(holder: Holder, item: Channel) {
+    override fun onViewRecycled(holder: Holder) {
+        holder.job?.cancel()
+        super.onViewRecycled(holder)
+    }
+
+    private fun showProgramme(holder: Holder, listing: List<app.xtrmeplayer.data.Programme>?, pending: Boolean = false) {
         val b = holder.binding
         val now = System.currentTimeMillis()
-        val current = epg.nowNext(item, now).firstOrNull()
+        val current = listing?.firstOrNull()
         if (current == null) {
-            b.programme.text = "No programme information"
+            b.programme.text = if (pending) "" else "No programme information"
             b.programme.setTextColor(b.programme.context.themeColor(R.attr.xpTextMuted))
             b.progress.visibility = View.INVISIBLE
         } else {
@@ -104,7 +128,10 @@ class ChannelAdapter(
         }
     }
 
-    class Holder(val binding: RowChannelBinding) : RecyclerView.ViewHolder(binding.root)
+    class Holder(val binding: RowChannelBinding) : RecyclerView.ViewHolder(binding.root) {
+        var job: kotlinx.coroutines.Job? = null
+        var boundId = ""
+    }
     private companion object { const val PAYLOAD_EPG = "epg" }
 }
 

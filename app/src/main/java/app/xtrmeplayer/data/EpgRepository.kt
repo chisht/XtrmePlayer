@@ -34,6 +34,22 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
     fun nowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> =
         db.nowNext(channel, now).ifEmpty { cached(channel, now).take(2) }
 
+    // Now/next for each channel, kept for a short while: a long list asks for the same rows again and again while it is
+    // scrolled, and each answer is a database query (and the provider fallback a network request).
+    private val nowNextCache = ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
+
+    /** The remembered now/next for [channel], or null when it has to be looked up (see [loadNowNext]). Cheap and safe on the main thread. */
+    fun cachedNowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme>? =
+        nowNextCache[channel.id]?.takeIf { it.first > now }?.second
+
+    /** Looks up now/next (database, then the provider's answer if there is one) and remembers it. Call off the main thread. */
+    fun loadNowNext(channel: Channel, now: Long = System.currentTimeMillis()): List<Programme> {
+        val list = nowNext(channel, now)
+        val until = minOf(list.firstOrNull()?.stop ?: Long.MAX_VALUE, now + (if (list.isEmpty()) 30_000L else 120_000L))
+        nowNextCache[channel.id] = until to list
+        return list
+    }
+
     /** True when a provider lookup could still add something for this channel. */
     fun canFetch(channel: Channel) = remote[channel.id] == null && db.epgKey(channel) == null
 
@@ -47,6 +63,7 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
                         try { client()?.shortEpg(channel.id, 8) ?: emptyList() } catch (_: Exception) { emptyList() }
                     }
                     remote[channel.id] = System.currentTimeMillis() to listing
+                    nowNextCache.remove(channel.id)
                 }
                 onDone()
             } finally { inFlight.remove(channel.id) }

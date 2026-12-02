@@ -114,6 +114,11 @@ class SettingsActivity : ThemedActivity() {
             if (rest.isNotEmpty()) app.xtrmeplayer.data.ProviderSwitch.activate(this, rest.first().id)
             else startActivity(Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
+        binding.watchNextTest.scaleOnFocus(1.05f)
+        binding.watchNextTest.setOnClickListener {
+            val result = app.xtrmeplayer.data.WatchNext.selfTest(this)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Continue Watching test").setMessage(result).setPositiveButton("OK", null).show()
+        }
         binding.watchNextSwitch.isChecked = prefs.watchNext
         binding.watchNextSwitch.setOnCheckedChangeListener { _, checked -> prefs.watchNext = checked }
         binding.askProvider.isChecked = prefs.askProviderAtStart
