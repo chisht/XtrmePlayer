@@ -19,6 +19,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.xtrmeplayer.data.AppPrefs
+import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.KeyAction
 import app.xtrmeplayer.data.KeyContext
 import app.xtrmeplayer.data.KeyMapStore
@@ -261,19 +262,33 @@ class PlayerActivity : ThemedActivity() {
         }
     }
 
-    /** The options (context) menu: subtitles and audio first, then the channel's own entries; Settings and the rest are added at the end. */
+    /** The options (context) menu: subtitles and audio first, then what fits what is playing; Settings and the rest are added at the end. */
     private fun openOptions() {
         val tracks = player?.let { TrackMenu.options(this, it) } ?: emptyList()
         if (!currentLive) {
-            showOptions(this, watchTitle.ifBlank { "Now playing" }, tracks + Option("Show progress and stream info") { binding.playerView.showController() })
+            // A movie, an episode or a catch-up programme.
+            showOptions(this, watchTitle.ifBlank { "Now playing" }, tracks + listOf(
+                Option("Start from the beginning") { player?.seekTo(0); player?.playWhenReady = true },
+                Option("Show progress and stream info") { binding.playerView.showController() },
+            ))
             return
         }
         val channel = channels.getOrNull(position) ?: return
-        showOptions(this, channel.name, tracks + listOf(
-            Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
-            Option("Add or remove favourite") { toggleFavourite() },
-            Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
-        ))
+        lifecycleScope.launch {
+            // On a channel with a catch-up archive, the programme on now can be watched from its start.
+            val now = System.currentTimeMillis()
+            val current = if (channel.archive) epg.nowNext(channel, now).firstOrNull { it.start <= now && it.stop > now } else null
+            val fromStart = if (current != null && Catchup.canReplay(channel, current, now))
+                listOf(Option("Start this programme from the beginning") {
+                    // Free this screen's stream first: the catch-up opens its own full-screen player.
+                    playCatchup(channel, current) { binding.playerView.player = null; player?.release(); player = null; finish() }
+                }) else emptyList()
+            showOptions(this@PlayerActivity, channel.name, tracks + fromStart + listOf(
+                Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
+                Option("Add or remove favourite") { toggleFavourite() },
+                Option("Other versions of this channel") { startActivity(SearchActivity.intent(this@PlayerActivity, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
+            ))
+        }
     }
 
     /** 0: back to the channel watched before this one. */
