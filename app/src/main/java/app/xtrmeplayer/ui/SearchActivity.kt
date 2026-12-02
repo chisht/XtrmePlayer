@@ -79,7 +79,14 @@ class SearchActivity : ThemedActivity() {
         else { binding.query.setText(preset); binding.results.requestFocus() }
     }
 
+    /** Full screen on a channel: if the preview is already playing it, hand that stream over (no second connection, no black gap). */
+    private fun openFullScreen(channel: app.xtrmeplayer.data.Channel) {
+        if (mini.active && mini.channel?.id == channel.id) mini.handOff() else mini.release()
+        startActivity(PlayerActivity.channelIntent(this, channel.id, "*", false))
+    }
+
     override fun onStart() { super.onStart(); mini.resume() }
+    override fun onResume() { super.onResume(); mini.adoptReturned() }
     override fun onStop() { super.onStop(); previewJob?.cancel(); mini.release() }
     override fun onDestroy() { super.onDestroy(); mini.destroy() }
 
@@ -220,7 +227,7 @@ class SearchActivity : ThemedActivity() {
         if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
         channels.forEach { c ->
             rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch", preview = Row.Preview(c)) {
-                remember(); mini.release(); startActivity(PlayerActivity.channelIntent(this, c.id, "*", false))
+                remember(); openFullScreen(c)
             }
         }
         val movies = db.searchMedia("movies", q, hide, limit = 2000)
@@ -259,7 +266,7 @@ class SearchActivity : ThemedActivity() {
                     }
                 } else if (p.start <= now) {
                     onNow += Row.Item(p.title, "$label  ·  until ${time(p.stop)}", preview = Row.Preview(channel, p)) {
-                        remember(); mini.release(); startActivity(PlayerActivity.channelIntent(this, channel.id, "*", false))
+                        remember(); openFullScreen(channel)
                     }
                 } else {
                     upcoming += Row.Item(p.title, "$label  ·  ${whenText(p.start, now)}") {
