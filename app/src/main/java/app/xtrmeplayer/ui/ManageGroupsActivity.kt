@@ -34,11 +34,12 @@ class ManageGroupsActivity : ThemedActivity() {
         setContentView(binding.root)
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
-        for (b in listOf(binding.tickMenu, binding.kindButton, binding.hideSelected, binding.showSelected, binding.clearSelection, binding.showChannels, binding.close)) b.scaleOnFocus(1.05f)
+        for (b in listOf(binding.tickMenu, binding.kindButton, binding.hideSelected, binding.showSelected, binding.revealHidden, binding.clearSelection, binding.showChannels, binding.close)) b.scaleOnFocus(1.05f)
         binding.kindButton.setOnClickListener { kindIndex = (kindIndex + 1) % kinds.size; ticked.clear(); load() }
         binding.tickMenu.setOnClickListener { openTickMenu() }
         binding.hideSelected.setOnClickListener { apply(hide = true) }
         binding.showSelected.setOnClickListener { apply(hide = false) }
+        binding.revealHidden.setOnClickListener { chooseReveal(this, prefs) { refreshRevealButton() } }
         binding.clearSelection.setOnClickListener { ticked.clear(); adapter.notifyDataSetChanged() }
         binding.showChannels.setOnClickListener {
             prefs.hiddenChannels = emptySet()
@@ -49,7 +50,21 @@ class ManageGroupsActivity : ThemedActivity() {
         load()
     }
 
+    private fun refreshRevealButton() { binding.revealHidden.text = "Hidden groups: " + revealLabel(prefs) }
+
+    // Channel up/down (or whatever is set as Page up/down in Remote keys) page through the groups.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val key = app.xtrmeplayer.data.KeyMapStore.get(this).resolve(app.xtrmeplayer.data.KeyContext.BROWSE, event.keyCode)
+            if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP || key == app.xtrmeplayer.data.KeyAction.PAGE_DOWN) {
+                if (pageList(binding.list, if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP) -1 else 1) != null) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     private fun load() {
+        refreshRevealButton()
         binding.kindButton.text = "${kinds[kindIndex].second}  ▸"
         refreshChannelsButton()
         lifecycleScope.launch {
@@ -113,7 +128,7 @@ class ManageGroupsActivity : ThemedActivity() {
     private fun apply(hide: Boolean) {
         if (ticked.isEmpty()) { Toast.makeText(this, "Tick one or more groups first", Toast.LENGTH_SHORT).show(); return }
         val keys = ticked.map(::key)
-        prefs.hiddenGroups = if (hide) prefs.hiddenGroups + keys else prefs.hiddenGroups - keys.toSet()
+        prefs.storedHiddenGroups = if (hide) prefs.storedHiddenGroups + keys else prefs.storedHiddenGroups - keys.toSet()
         Toast.makeText(this, "${ticked.size} groups ${if (hide) "hidden" else "showing again"}", Toast.LENGTH_SHORT).show()
         ticked.clear()
         adapter.notifyDataSetChanged()
@@ -139,7 +154,7 @@ class ManageGroupsActivity : ThemedActivity() {
         }
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val item = items[position]
-            val hidden = key(item.id) in prefs.hiddenGroups
+            val hidden = key(item.id) in prefs.storedHiddenGroups
             holder.box.setOnCheckedChangeListener(null)
             holder.box.text = item.name + if (hidden) "   (hidden)" else ""
             holder.box.alpha = if (hidden) 0.6f else 1f

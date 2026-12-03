@@ -154,9 +154,21 @@ class AppPrefs(context: Context) {
     var hiddenChannels: Set<String>
         get() = prefs.getStringSet(s("hidden_channels"), emptySet())!!.toSet()
         set(value) { prefs.edit().putStringSet(s("hidden_channels"), value).apply() }
-    var hiddenGroups: Set<String>
+    /** The groups the user hid, whether or not they are being shown right now. */
+    var storedHiddenGroups: Set<String>
         get() = prefs.getStringSet(s("hidden_groups"), emptySet())!!.toSet()
         set(value) { prefs.edit().putStringSet(s("hidden_groups"), value).apply() }
+
+    /** Hidden groups can be shown again for a while (or until switched off): the time it lasts until, 0 = not showing. Adult groups stay hidden. */
+    var revealHiddenUntil: Long
+        get() = prefs.getLong(s("reveal_hidden_until"), 0L)
+        set(value) { prefs.edit().putLong(s("reveal_hidden_until"), value).apply() }
+    val revealingHidden: Boolean get() = revealHiddenUntil > System.currentTimeMillis()
+
+    /** The groups to leave out of the lists right now: none while hidden groups are being shown. */
+    var hiddenGroups: Set<String>
+        get() = if (revealingHidden) emptySet() else storedHiddenGroups
+        set(value) { storedHiddenGroups = value }
 
     /** Earlier searches, newest first, kept separately for each kind of search ("all" and "guide"). */
     fun searches(kind: String): List<String> = prefs.getString("search_$kind", "")!!.split('\n').filter { it.isNotBlank() }

@@ -763,8 +763,8 @@ class MainActivity : ThemedActivity() {
         Option(if (mini.active && mini.channel?.id == channel.id) "Watch full screen" else "Watch") { onChannelClick(channel) },
         Option(if (channel.favourite) "Remove from favourites" else "Add to favourites") { toggleFavourite(channel) },
         Option("Other versions of this channel") { startActivity(SearchActivity.intent(this, ChannelName.base(channel.name))) },
-        Option(Catchup.describe(channel)) { Toast.makeText(this, Catchup.describe(channel), Toast.LENGTH_LONG).show() },
-        Option("Programmes and replays") { showProgrammeList(channel) },
+        // The catch-up line opens what can be replayed; channels without an archive still get their programme list.
+        Option(if (channel.archive) Catchup.describe(channel) else "Programmes") { showProgrammeList(channel) },
         Option("Show in guide") { startActivity(GuideActivity.intent(this, categoryId, channel.id)) },
         Option("Hide channel") {
             prefs.hiddenChannels = prefs.hiddenChannels + channel.id
@@ -777,7 +777,7 @@ class MainActivity : ThemedActivity() {
         val options = mutableListOf(Option("Open") { selectCategory(group.id) })
         if (mode == "live") options += Option("Open in guide") { startActivity(GuideActivity.intent(this, group.id)) }
         if (group.id != "*" && group.id != "fav") options += Option("Hide group") {
-            prefs.hiddenGroups = prefs.hiddenGroups + prefs.groupKey(kind(), group.id)
+            prefs.storedHiddenGroups = prefs.storedHiddenGroups + prefs.groupKey(kind(), group.id)
             Toast.makeText(this, "Hidden. Settings > Manage groups brings it back.", Toast.LENGTH_LONG).show()
             if (categoryId == group.id) categoryId = "*"
             loadData()
