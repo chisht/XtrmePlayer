@@ -234,6 +234,7 @@ class PlayerActivity : ThemedActivity() {
         AppPrefs(this).noteChannel(channel)
         if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+        showGroup(channel)
         val badge = Catchup.badge(channel)
         binding.channelCatchup.text = if (badge != null) "Catch-up $badge" else ""
         binding.channelCatchup.visibility = if (badge != null) View.VISIBLE else View.GONE
@@ -269,6 +270,7 @@ class PlayerActivity : ThemedActivity() {
 
     private fun playChannelTitle(channel: Channel) {
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+        showGroup(channel)
     }
 
     private fun toggleFavourite() {
