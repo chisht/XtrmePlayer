@@ -1,33 +1,26 @@
 # XtrmePlayer
 
-An **alpha Android TV / Android phone IPTV player** for your own legitimate Xtream Codes provider. It includes no channels, streams, account details, or other media.
+An **Android TV / Google TV (and phone) IPTV player** for your own legitimate Xtream Codes provider. It is built for a remote control: live TV with a mini player, a TV guide, catch-up, movies, series and search. It includes no channels, streams or account details; you bring your own subscription.
 
-## Current features
+Status: alpha. It works on real TVs but is still changing quickly.
 
-- Xtream Codes account login and local catalogue storage
-- The app names itself in the User-Agent by default (`XtrmePlayer/<version> (Android <release>)`), configurable in Settings
-- Android TV remote-friendly channel groups, favourites, and programme labels
-- Media3 live playback with channel up/down zapping
-- Movies, series, seasons and episode playback
-- A scrollable 24-hour XMLTV guide
-- Streaming XMLTV parser with gzip support and timezone conversion
-- Foreground manual/initial downloads and scheduled background updates every 12 hours using WorkManager
-- Private on-device account storage (encrypted preferences with a private fallback for broken device keystores)
-- Cleartext HTTP support for providers that do not offer HTTPS
+## Contents
 
-## Requirements
+[Features](#features) · [Install](#download-and-install-directly-from-the-web) · [First start](#first-start) · [Using the app](#using-the-app) · [Remote keys](#remote-keys) · [Settings](#settings) · [Troubleshooting](#troubleshooting) · [Reporting a problem](#reporting-a-test-problem) · [Build](#build) · [Privacy](#privacy)
 
-Android 8.0 (API 26) or newer. A hardware video decoder and stable network are recommended. The app has a TV launcher and does not require a touchscreen.
+## Features
 
-## Build
+- **Live TV** with channel groups, a mini player beside the list, favourites, recent channels, hidden groups and a numeric channel entry
+- **TV Guide**: scrollable grid with now/next, programme details and a mini player
+- **Catch-up / replay** for channels and programmes your provider archives
+- **Movies and Series** with posters, details pages (plot, cast, rating), seasons, resume and Continue Watching
+- **Search** across channels, programmes on now, catch-up, movies and series, with live preview and voice search
+- **Full-screen player** with channel bar, audio/subtitle choice, stream info, picture size and optional frame-rate matching
+- Several **providers** (switch, add, rename, remove), optional **Trakt** sync, **Google TV home** Continue Watching, backup and restore
+- Adult content filter, themes/skins, remappable remote keys
+- Private on-device storage; no analytics or telemetry
 
-Install JDK 21 and Android SDK 35, then:
-
-```sh
-./gradlew testDebugUnitTest assembleDebug
-```
-
-The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions also runs unit tests and uploads a debug APK on every push and pull request. A debug APK is signed with Android's development key and can be installed after enabling installation from unknown sources.
+Requirements: Android 8.0 (API 26) or newer, a stable network, a hardware video decoder recommended. A touchscreen is not needed.
 
 ## Download and install directly from the web
 
@@ -64,37 +57,94 @@ Copy the APK to your Android TV/device using one of these methods:
    ```
 
    Use the IP address and port shown by your device's debugging settings. Newer Android versions can display a separate wireless-debugging port; use that port instead of `5555` when shown.
-4. If Android blocks installation, open **Settings → Apps → Special app access → Install unknown apps** (the wording varies by manufacturer), select your file manager/browser/ADB installer, and allow installation temporarily.
-5. Open **XtrmePlayer** from the TV launcher or app list.
+If Android blocks installation, open **Settings → Apps → Special app access → Install unknown apps** (the wording varies by manufacturer), select your file manager/browser/ADB installer, and allow installation temporarily.
+Then open **XtrmePlayer** from the TV launcher or app list.
 
 **Do not factory-reset or disable your normal security protections.** Turn off unknown-app installation and network ADB again when you have finished. This debug build uses Android's development signing key; it is for testing, not a Play Store release.
 
-## Set up your provider
+## First start
 
-1. Enter the provider base URL (for example `http://host:port`), username, and password. A full M3U playlist URL is not required; the app removes `/get.php`, `/player_api.php`, and `/xmltv.php` if pasted.
-2. Leave the User-Agent at its default (the app's own name, version and your Android release). Change it only if your provider requires another value.
-3. Select **Save & connect**. Login is checked immediately, then the catalogue and EPG download starts.
-4. Keep the app open during the first download. A large catalogue or XMLTV guide can take several minutes. Return to **Live TV** after it finishes and press **Refresh** if the lists have not updated.
-5. If Android 13 or newer asks for notification permission, allow it to see download progress. Notifications are not required for scheduled updates, but they make progress and failures easier to observe.
+1. Open **XtrmePlayer**. On first run you get the setup screen.
+2. Enter your provider's base URL (for example `http://host:port`), username and password. A full M3U link is not needed; `/get.php`, `/player_api.php` and `/xmltv.php` are stripped if pasted.
+3. Leave the User-Agent at its default unless your provider requires another value.
+4. Select **Save & connect**. The login is checked, then channels, movies, series and the TV guide download. A large catalogue can take several minutes; keep the app open the first time. Notification permission (Android 13+) only shows progress.
+5. When it finishes you land on the home screen (hub). Pick **Live TV**, **TV Guide**, **Movies**, **Series** or **Search**.
 
-The account is stored privately on the device. No provider credentials are needed to compile or run the tests. Do not commit credentials or share unredacted logs containing account URLs.
+Catalogue and guide then refresh automatically about every 12 hours. **Settings → Updates → Update channels and guide now** refreshes immediately.
 
-## On-device test checklist
+## Using the app
 
-Record your device model, Android version, app version, and result for each item.
+### Live TV
+- The left column lists groups, the middle the channels, and a mini player plays the highlighted channel (after a short delay, configurable).
+- **OK** on a channel plays it in the mini player. **OK** again on the playing channel goes full screen.
+- **Hold OK** (or the Options key) opens the channel menu: add or remove favourite, hide channel or group, open in guide, other versions of this channel, catch-up programmes, **Manage groups**.
+- **Left** moves to the group list. Groups include *All channels*, *Favourites*, *Recent channels* and *Continue watching*. Use **Manage groups** to hide several groups at once.
+- Type a channel number with the number keys to jump to it.
+- Live TV starts on the last non-adult channel you watched (a Settings option).
 
-1. **Login:** valid details connect successfully. Also check that a wrong password produces a readable error instead of a crash.
-2. **Live catalogue:** channel groups and channels appear after the initial sync. Scroll through a large group and switch groups using the remote.
-3. **Playback:** open several channels with different video formats. Check picture, sound, lip sync, buffering, and recovery after briefly disconnecting the network.
-4. **Zapping:** while watching, use Up/Down and, if available, Channel Up/Down. Confirm the previous player closes before the next channel starts. Back must stop playback and release the provider connection.
-5. **Favourites:** hold Select/OK on a live channel, open **Favourites**, and confirm it appears. Hold Select/OK again to remove it.
-6. **TV Guide:** open **TV Guide**, confirm programme names/times match the provider, scroll horizontally and vertically, and select a current programme to play it. Check a provider with a large EPG if possible.
-7. **Movies:** open **Movies**, switch categories, play a movie, seek forward/back, and leave playback cleanly.
-8. **Series:** open **Series**, select a show, load its episodes, and play episodes from more than one season.
-9. **Remote navigation:** repeat the main steps without a mouse/touchscreen. Every button, tab, category, channel, poster, and episode must be reachable with visible focus.
-10. **Background EPG update:** note the current EPG and the **Updated** time, then leave the app. Scheduled updates run about every 12 hours when a network is available, not at an exact minute. To avoid waiting, return later and compare the EPG/updated time; alternatively use **Refresh** for an immediate foreground test.
-11. **Restart/reboot:** close and reopen the app, then reboot the device. Confirm login, favourites, catalogue, and EPG remain available and scheduled updates still work.
-12. **Battery policies:** if updates stop while the app is closed, check the manufacturer's battery optimization/background-app settings. Do not globally disable battery protections unless you understand the effect.
+### Full-screen player
+- **Up/Down** (or channel keys) change channel; **OK** shows the channel bar with the current and next programme, group name and a *Catch-up* badge when available. **Back** first removes the bar, then leaves full screen.
+- **Hold OK** or the Subtitles key opens the options menu: audio and subtitle tracks (with counts), picture size (Fit / Zoom / Stretch), stream info, favourite, other versions, and **Start this programme from the beginning** where catch-up exists.
+- Picture size only changes anything for video that is not 16:9, or has black bars in the picture.
+- **Info** shows channel and stream information (resolution, codec, bitrate).
+
+### TV Guide
+- A time grid of channels. Move with the arrows; **Page keys** jump rows. **OK** on a programme that is on now plays it; selecting a future programme only shows its details; selecting a past programme with catch-up plays the replay.
+- The guide keeps about three days of past programmes, so catch-up browsing works back as far as your provider's archive and what was imported.
+
+### Catch-up
+Available only for channels your provider archives (shown as a *Catch-up* badge with the days kept). Open a channel's menu → catch-up, or select a past programme in the guide, or choose **Start this programme from the beginning** while watching live.
+
+### Movies and Series
+Browse categories, open a title for its details page (plot, cast, rating, trailer info when the provider supplies it), then play. Playback resumes where you stopped, and started titles appear under **Continue watching**. Series show seasons and episodes. Hold OK for the options menu.
+
+### Search
+Type with the on-screen keyboard or press the microphone for voice search. Results cover channels, programmes on now, catch-up, movies and series, with the group each channel belongs to. Selecting a channel result previews it live; **Up/Down** walks the results; **OK** goes full screen.
+
+### Providers
+**Settings → Providers** lets you add, switch, rename and remove providers. With two or more you can be asked which to use at start-up.
+
+## Remote keys
+
+| Key | Browsing | Full screen |
+|---|---|---|
+| OK | play / full screen | show channel bar |
+| Hold OK | options menu | options menu |
+| Up / Down | move | change channel |
+| Back | up one level | hide bar, then leave |
+| Channel/Page up and down | page the list | change channel |
+| Number keys | jump to channel number | jump to channel number |
+| Subtitles key | | audio and subtitle menu |
+| Info | | stream info |
+
+Every function can be reassigned in **Settings → Remote keys**; the colour and media keys can be given jobs such as favourite, group list, recall (previous channel), open search or guide.
+
+## Settings
+
+Settings are grouped as follows.
+
+- **Account**: provider details, subscription check (expiry and connections), sign out.
+- **Providers**: manage several providers.
+- **Appearance**: theme/skin, text size, animations.
+- **Live TV and groups**: mini-player preview and delay, start on last channel, manage and reveal hidden groups (off, 1 hour, 8 hours or always), hide adult content.
+- **Playback**: connection-limit handling, buffer mode, picture size, frame-rate matching.
+- **Updates**: refresh now, background refresh.
+- **Trakt** (optional): create your own Trakt app, enter its Client ID/Secret, link, sync watched history.
+- **Google TV**: Continue Watching on the home screen.
+- **Backup**: save settings and favourites to a file, restore from one.
+- **Problem report**: diagnostics you can read and clear, safe to share after redacting URLs; a connection-reporting test and a Continue Watching test.
+
+Adult categories and channels stay hidden while the adult switch is on, and are never revealed by the "show hidden groups" option.
+
+## Troubleshooting
+
+- **Black screen or slow start**: some streams take a few seconds to buffer. Try another buffer mode in Playback; check **Settings → Account → Check subscription** that you are not over your connection limit (previews use a connection each; turn off preview or enable the connection-limit option).
+- **Two streams / connection-limit errors**: leaving a catch-up or movie stops it immediately; if the provider still reports a limit, wait a few seconds and retry.
+- **Guide empty or short**: run **Update channels and guide now**. Providers only archive some days back; see the *Guide history after import* line in the Problem report.
+- **No catch-up**: only channels showing the Catch-up badge have it.
+- **Audio slightly out of sync**: usually the stream itself; try another version of the channel.
+- **Not on Google TV home**: enable it in Settings → Google TV; Android decides when the home screen shows entries, and may need *Customize channels* turned on.
+- **Install blocked or cannot update**: see Install and Updating below.
 
 ## Reporting a test problem
 
@@ -110,18 +160,26 @@ For a log, reproduce the problem once, then collect only the relevant app logs. 
 
 No emulator is required for the supplied APK; real-device testing is the important remaining validation.
 
+## Build
+
+Install JDK 21 and Android SDK 35, then:
+
+```sh
+./gradlew testDebugUnitTest assembleDebug
+```
+
+The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions runs unit tests, lint and an emulator end-to-end test (with a fake provider, `tools/fake_provider.py`, driven by `tools/e2e.py`) on every push and pull request. A debug APK is signed with Android's development key and can be installed after allowing unknown sources.
+
 ## Testing and limitations
 
-Unit tests use a mock Xtream server and cover login, headers, API mapping, URL generation, errors, and XMLTV time parsing. The SQLite/EPG importer and WorkManager still need Android instrumented tests.
-
-This is an early device-testing build: real-provider behaviour, hardware codec compatibility, remote focus order, background execution under vendor battery policies, and the guide on very large catalogues must be checked on a real TV/device. Live playback currently uses MPEG-TS. Catch-up, EPG search, recording, multiple profiles, and playback resume are not yet implemented.
+Unit tests use a mock Xtream server and cover login, API mapping, URL generation, errors and XMLTV parsing. Real-provider behaviour, hardware codec compatibility, battery policies and very large catalogues still need a real TV. Live playback uses MPEG-TS. Not implemented: recording, Stalker portals, multiple profiles.
 
 Backend behaviour was informed by [plugin.video.xtreamcodes](https://github.com/chisht/plugin.video.xtreamcodes), independently implemented for Android rather than sharing Python code.
 
 ## Privacy
 
-Credentials and catalogue data stay in app-private storage on your device. Provider URLs and media requests necessarily go to your configured provider. This project has no analytics or telemetry.
+Credentials and catalogue data stay in app-private storage on your device. Provider URLs and media requests go to your configured provider. This project has no analytics or telemetry.
 
 ## Updating
 
-Debug builds are signed with the fixed key in `app/debug.keystore`, so a newer build installs over the previous one and keeps your login. Builds made *before* this key was added were signed with a different, random key each time; Android will refuse to update those in place, so uninstall XtrmePlayer once, then install the new build.
+Debug builds are signed with the fixed key in `app/debug.keystore`, so a newer build installs over the previous one and keeps your login. Builds made *before* this key was added used a random key; Android refuses to update those in place, so uninstall once, then install the new build.
