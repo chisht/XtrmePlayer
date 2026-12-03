@@ -276,6 +276,19 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         if (it.moveToFirst()) it.getLong(0) to it.getLong(1) else 0L to 0L
     }
 
+    fun favouriteIds(): List<String> = readableDatabase.rawQuery("SELECT channel_id FROM favourites", null).use { c ->
+        buildList { while (c.moveToNext()) add(c.getString(0)) }
+    }
+
+    fun addFavourites(ids: List<String>) {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            ids.forEach { database.insertWithOnConflict("favourites", null, ContentValues().apply { put("channel_id", it) }, android.database.sqlite.SQLiteDatabase.CONFLICT_IGNORE) }
+            database.setTransactionSuccessful()
+        } finally { database.endTransaction() }
+    }
+
     fun programmeCount(): Long = readableDatabase.rawQuery("SELECT COUNT(*) FROM programmes", null).use {
         if (it.moveToFirst()) it.getLong(0) else 0
     }

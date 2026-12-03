@@ -26,6 +26,34 @@ class SettingsActivity : ThemedActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val store by lazy { CredentialStore(this) }
 
+    private val exportFile = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) try {
+            contentResolver.openOutputStream(uri)?.use { it.write(app.xtrmeplayer.data.Backup.export(this).toByteArray()) }
+            Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) { Toast.makeText(this, "Could not save: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
+    private val importFile = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            val text = contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: ""
+            val message = app.xtrmeplayer.data.Backup.restore(this, text)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Restore").setMessage("$message\n\nThe app restarts to apply it.")
+                .setPositiveButton("OK") { _, _ -> startActivity(Intent(this, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) }.show()
+        } catch (e: Exception) { Toast.makeText(this, "Could not read it: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
+
+    /** No file picker on some TVs: the backup then goes to the Downloads folder instead. */
+    private fun exportToDownloads() {
+        try {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "xtrmeplayer-backup.json")
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "application/json")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IllegalStateException("no Downloads folder")
+            contentResolver.openOutputStream(uri)?.use { it.write(app.xtrmeplayer.data.Backup.export(this).toByteArray()) }
+            Toast.makeText(this, "Saved to Downloads/xtrmeplayer-backup.json", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) { Toast.makeText(this, "Could not save: ${e.message}", Toast.LENGTH_LONG).show() }
+    }
+
     // Channel up/down (the Page up/down keys) scroll the long page a screen at a time.
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
@@ -89,6 +117,13 @@ class SettingsActivity : ThemedActivity() {
                 // Every open screen still wears the old colours: start again from the main menu.
                 startActivity(Intent(this, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             }
+        }
+        binding.backupExport.scaleOnFocus(1.05f)
+        binding.backupExport.setOnClickListener { try { exportFile.launch("xtrmeplayer-backup.json") } catch (_: Exception) { exportToDownloads() } }
+        binding.backupImport.scaleOnFocus(1.05f)
+        binding.backupImport.setOnClickListener {
+            try { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            catch (_: Exception) { Toast.makeText(this, "This TV has no file picker, so a backup cannot be chosen here", Toast.LENGTH_LONG).show() }
         }
         binding.pictureButton.scaleOnFocus(1.05f)
         val pictures = listOf("fit" to "Fit (all of the picture)", "zoom" to "Zoom (fill the screen, crop the edges)", "stretch" to "Stretch (fill, distort)")
