@@ -224,10 +224,11 @@ class SearchActivity : ThemedActivity() {
         val hide = prefs.hideAdult
         val rows = mutableListOf<Row>()
         val channels = db.searchChannels(q, hide, limit = 2000)
+        val groups = groupNames()
         if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
         val among = channels.map { it.id }
         channels.forEach { c ->
-            rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  select to watch", preview = Row.Preview(c)) {
+            rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  " + groups[c.categoryId].let { if (it.isNullOrBlank()) "" else "$it  ·  " } + "select to watch", preview = Row.Preview(c)) {
                 remember(); openFullScreen(c, among)
             }
         }
@@ -248,6 +249,9 @@ class SearchActivity : ThemedActivity() {
         return rows
     }
 
+    private var groupNamesCache: Map<String, String>? = null
+    private fun groupNames(): Map<String, String> = groupNamesCache ?: db.categories("live").associate { it.id to it.name }.also { groupNamesCache = it }
+
     private fun searchGuide(q: String): List<Pair<String, List<Row.Item>>> {
         val hide = prefs.hideAdult
         val idx = index ?: SearchIndex(db, db.channels(hideAdult = hide)).also { index = it }
@@ -258,7 +262,8 @@ class SearchActivity : ThemedActivity() {
         // Reach back far enough to find what already aired; only archive channels can replay it.
         for (p in db.programmesMatching(q, now - 7 * 24 * 3_600_000L, limit = 800)) {
             for (channel in idx.channelsFor(p.channelId).take(2)) {
-                val label = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+                val label = (if (channel.number > 0) "${channel.number}  " else "") + channel.name +
+                    (groupNames()[channel.categoryId]?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: "")
                 if (p.stop <= now) {
                     if (Catchup.canReplay(channel, p, now)) {
                         replays += Row.Item(p.title, "$label  ·  aired ${airedText(p.start)}  ·  select to replay", preview = Row.Preview(channel, p)) {

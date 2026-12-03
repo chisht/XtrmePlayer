@@ -44,6 +44,9 @@ class PlayerActivity : ThemedActivity() {
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
     private val db by lazy { PlayerDb.get(this) }
+    /** Group names by id, shown beside the channel name in the bar. Filled in a moment after the screen opens. */
+    private var groupNames: Map<String, String> = emptyMap()
+    private fun showGroup(channel: Channel) { binding.channelGroup.text = groupNames[channel.categoryId].orEmpty() }
     private val epg by lazy { EpgRepository.get(this) }
     private val client by lazy { XtreamClient(CredentialStore(this).load()) }
 
@@ -109,6 +112,10 @@ class PlayerActivity : ThemedActivity() {
         onBackPressedDispatcher.addCallback(this, closeOverlayOnBack)
         postponeEnterTransition()
         binding.root.postDelayed({ startPostponedEnterTransition() }, 600)
+        lifecycleScope.launch {
+            groupNames = withContext(Dispatchers.IO) { db.categories("live").associate { it.id to it.name } }
+            channels.getOrNull(position)?.let(::showGroup)
+        }
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
         watchStreams()
     }
@@ -227,6 +234,7 @@ class PlayerActivity : ThemedActivity() {
         AppPrefs(this).noteChannel(channel)
         if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+        showGroup(channel)
         val badge = Catchup.badge(channel)
         binding.channelCatchup.text = if (badge != null) "Catch-up $badge" else ""
         binding.channelCatchup.visibility = if (badge != null) View.VISIBLE else View.GONE
@@ -262,6 +270,7 @@ class PlayerActivity : ThemedActivity() {
 
     private fun playChannelTitle(channel: Channel) {
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
+        showGroup(channel)
     }
 
     private fun toggleFavourite() {
