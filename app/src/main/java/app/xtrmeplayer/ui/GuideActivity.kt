@@ -249,7 +249,7 @@ class GuideActivity : ThemedActivity(), GuideGridView.Listener {
             lastSelectedChannel = channel.id
             previewJob?.cancel()
             if (prefs.previewOnFocus && mini.channel?.id != channel.id && (programme == null || programme.stop > System.currentTimeMillis())) {
-                previewJob = lifecycleScope.launch { kotlinx.coroutines.delay(prefs.previewDelaySeconds * 1000L); prefs.lastGroupId = currentGroup().id; mini.play(channel) }
+                previewJob = lifecycleScope.launch { kotlinx.coroutines.delay(prefs.previewDelaySeconds * 1000L); if (!channel.adult && !currentGroup().adult) prefs.lastGroupId = currentGroup().id; mini.play(channel) }
             }
         }
         val number = if (channel.number > 0) "${channel.number}  " else ""
@@ -276,7 +276,7 @@ class GuideActivity : ThemedActivity(), GuideGridView.Listener {
             mini.handOff()
             startGrowing(PlayerActivity.channelIntent(this, channel.id, currentGroup().id, currentGroup().id == "fav"), binding.guideMiniFrame)
         } else {
-            prefs.lastGroupId = currentGroup().id
+            if (!channel.adult && !currentGroup().adult) prefs.lastGroupId = currentGroup().id
             mini.play(channel)
         }
     }
