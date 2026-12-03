@@ -51,10 +51,14 @@ object Catchup {
      * The schedule with its past part taken from the provider's archive listing, because that is the part the provider can
      * replay. The guide keeps what is on now and later. With no archive listing the guide is left as it is.
      */
-    fun merge(guide: List<Programme>, archive: List<Programme>, now: Long): List<Programme> {
+    fun merge(guide: List<Programme>, archive: List<Programme>, now: Long, since: Long = 0L): List<Programme> {
         val past = archive.filter { it.stop <= now }
         if (past.isEmpty()) return guide
-        return (past + guide.filter { it.stop > now }).sortedBy { it.start }
+        // The archive listing may only reach back part of the way (some providers list just today); the guide's own stored
+        // history fills the older part, within the replay window.
+        val earliest = past.minOf { it.start }
+        val older = guide.filter { it.stop <= now && it.start < earliest && it.start >= since }
+        return (older + past + guide.filter { it.stop > now }).sortedBy { it.start }
     }
 
     fun minutes(programme: Programme, pad: Int = 0): Int =
