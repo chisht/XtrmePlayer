@@ -238,7 +238,7 @@ class MainActivity : ThemedActivity() {
     private fun markTab() = pills.forEachIndexed { index, pill -> pill.isSelected = index == currentTab }
 
     // The guide opens in the live group being browsed, not the whole lineup.
-    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live") categoryId else "*", if (mode == "live") prefs.lastChannelId.ifBlank { null } else null))
+    private fun openGuide() = startActivity(GuideActivity.intent(this, if (mode == "live" && categoryId != "recent") categoryId else "*", if (mode == "live") prefs.lastChannelId.ifBlank { null } else null))
 
     private fun selectMode(value: String) {
         mode = value; categoryId = "*"; lastItemPos = -1
@@ -282,6 +282,7 @@ class MainActivity : ThemedActivity() {
                 if (mode == "live") {
                     add(Category("*", getString(R.string.all_channels), -2))
                     add(Category("fav", getString(R.string.favourites), -1))
+                    if (prefs.recentChannels.isNotEmpty()) add(Category("recent", "Recent channels", -4))
                 } else {
                     add(Category("*", "All", -1))
                     if (hasContinue) add(Category("continue", "Continue watching", -3))
@@ -321,7 +322,10 @@ class MainActivity : ThemedActivity() {
         val started = SystemClock.elapsedRealtime()
         itemsJob = lifecycleScope.launch {
             if (mode == "live") {
-                val channels = withContext(Dispatchers.IO) { visible(db.channels(categoryId, categoryId == "fav", prefs.hideAdult)) }
+                val channels = withContext(Dispatchers.IO) {
+                    visible(if (categoryId == "recent") prefs.recentChannels.mapNotNull { db.channel(it) }.filterNot { it.adult && prefs.hideAdult }
+                        else db.channels(categoryId, categoryId == "fav", prefs.hideAdult))
+                }
                 visibleChannels = channels
                 setLivePanel(true)
                 // Set the layout manager and adapter only when the list changes kind. Setting them again on every reload
@@ -369,7 +373,7 @@ class MainActivity : ThemedActivity() {
         previewJob?.cancel()
         if (mini.active && mini.channel?.id == channel.id) {
             mini.handOff() // the stream keeps playing; the full-screen player takes it over
-            startGrowing(PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"), binding.miniFrame)
+            startGrowing(if (categoryId == "recent") PlayerActivity.channelIntent(this, channel.id, prefs.recentChannels) else PlayerActivity.channelIntent(this, channel.id, categoryId, categoryId == "fav"), binding.miniFrame)
         } else {
             playMini(channel)
             showSchedule(channel)
@@ -776,7 +780,7 @@ class MainActivity : ThemedActivity() {
     private fun groupOptions(group: Category) {
         val options = mutableListOf(Option("Open") { selectCategory(group.id) })
         if (mode == "live") options += Option("Open in guide") { startActivity(GuideActivity.intent(this, group.id)) }
-        if (group.id != "*" && group.id != "fav") options += Option("Hide group") {
+        if (group.id != "*" && group.id != "fav" && group.id != "recent") options += Option("Hide group") {
             prefs.storedHiddenGroups = prefs.storedHiddenGroups + prefs.groupKey(kind(), group.id)
             Toast.makeText(this, "Hidden. Settings > Manage groups brings it back.", Toast.LENGTH_LONG).show()
             if (categoryId == group.id) categoryId = "*"

@@ -222,7 +222,28 @@ class PlayerActivity : ThemedActivity() {
         })
         exo.addListener(playerListener)
         PlayerFactory.refit(binding.playerView, exo)
+        applyPictureMode()
         TrackMenu.applyPreferences(this, exo)
+    }
+
+    private fun applyPictureMode() {
+        binding.playerView.resizeMode = when (AppPrefs(this).pictureMode) {
+            "zoom" -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            "stretch" -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+            else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+        }
+    }
+
+    /** "Picture size: Fit" in the options menu; choosing it steps through fit, zoom (fills the screen, crops the edges) and stretch. */
+    private fun pictureOption(): Option {
+        val prefs = AppPrefs(this)
+        val modes = listOf("fit" to "Fit (all of the picture)", "zoom" to "Zoom (fill the screen, crop the edges)", "stretch" to "Stretch (fill, distort)")
+        return Option("Picture size: " + modes.first { it.first == prefs.pictureMode }.second.substringBefore(" (")) {
+            val next = modes[(modes.indexOfFirst { it.first == prefs.pictureMode } + 1) % modes.size]
+            prefs.pictureMode = next.first
+            applyPictureMode()
+            Toast.makeText(this, "Picture size: " + next.second, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun playChannel(index: Int, adopted: Boolean = false) {
@@ -283,7 +304,7 @@ class PlayerActivity : ThemedActivity() {
 
     /** The options (context) menu: subtitles and audio first, then what fits what is playing; Settings and the rest are added at the end. */
     private fun openOptions() {
-        val tracks = player?.let { TrackMenu.options(this, it) } ?: emptyList()
+        val tracks = (player?.let { TrackMenu.options(this, it) } ?: emptyList()) + pictureOption()
         if (!currentLive) {
             // A movie, an episode or a catch-up programme.
             showOptions(this, watchTitle.ifBlank { "Now playing" }, tracks + listOf(

@@ -5,6 +5,7 @@
             <TextView android:id="@+id/searchAll" style="@style/NavPill" android:text="Channels, movies &amp; series" />
             <TextView android:id="@+id/searchGuide" style="@style/NavPill" android:text="TV guide" />
         </LinearLayout>
+        <Button android:id="@+id/speak" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginEnd="10dp" android:text="Speak" />
         <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="38dp" android:text="Back" />
     </LinearLayout>
     <EditText android:id="@+id/query" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="40dp" android:layout_marginEnd="40dp" android:minHeight="48dp" android:paddingStart="16dp" android:paddingEnd="16dp" android:background="@drawable/card_background" android:hint="Type to search" android:textColorHint="?attr/xpTextMuted" android:textColor="?attr/xpTextPrimary" android:textSize="16sp" android:singleLine="true" android:imeOptions="actionSearch" android:inputType="text" android:importantForAutofill="no" />

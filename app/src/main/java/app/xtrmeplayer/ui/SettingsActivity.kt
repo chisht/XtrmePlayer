@@ -90,6 +90,15 @@ class SettingsActivity : ThemedActivity() {
                 startActivity(Intent(this, HubActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             }
         }
+        binding.pictureButton.scaleOnFocus(1.05f)
+        val pictures = listOf("fit" to "Fit (all of the picture)", "zoom" to "Zoom (fill the screen, crop the edges)", "stretch" to "Stretch (fill, distort)")
+        fun showPicture() { binding.pictureButton.text = "Full-screen picture size: " + pictures.first { it.first == prefs.pictureMode }.second.substringBefore(" (") }
+        binding.pictureButton.setOnClickListener {
+            choose("Full-screen picture size", pictures.map { it.second }, pictures.indexOfFirst { it.first == prefs.pictureMode }) { prefs.pictureMode = pictures[it].first; showPicture() }
+        }
+        showPicture()
+        binding.frameRateSwitch.isChecked = prefs.matchFrameRate
+        binding.frameRateSwitch.setOnCheckedChangeListener { _, checked -> prefs.matchFrameRate = checked }
         binding.bufferButton.scaleOnFocus(1.05f)
         binding.bufferButton.setOnClickListener {
             val modes = app.xtrmeplayer.data.BufferMode.values().toList()

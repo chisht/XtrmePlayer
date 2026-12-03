@@ -49,6 +49,11 @@ object PlayerFactory {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
+            .also {
+                it.videoChangeFrameRateStrategy = if (app.xtrmeplayer.data.AppPrefs(context).matchFrameRate)
+                    androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
+                else androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
+            }
     }
 
     fun liveItem(url: String): MediaItem = MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build()
