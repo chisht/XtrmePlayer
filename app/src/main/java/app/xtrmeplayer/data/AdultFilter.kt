@@ -74,10 +74,27 @@ class AppPrefs(context: Context) {
 
     /** Adult channels are never remembered, so they cannot become the startup channel or the recall target. */
     fun noteChannel(channel: Channel) {
-        if (channel.adult || channel.id == lastChannelId) return
+        if (channel.adult) return
+        recentChannels = (listOf(channel.id) + recentChannels.filterNot { it == channel.id }).take(15)
+        if (channel.id == lastChannelId) return
         previousChannelId = lastChannelId
         lastChannelId = channel.id
     }
+
+    /** How the picture fills the screen in full screen: "fit" (all of it), "zoom" (fill, crop the edges) or "stretch". */
+    var pictureMode: String
+        get() = prefs.getString("picture_mode", "fit")!!
+        set(value) { prefs.edit().putString("picture_mode", value).apply() }
+
+    /** Ask the TV to switch to the video's frame rate when it can do so without blanking the screen. */
+    var matchFrameRate: Boolean
+        get() = prefs.getBoolean("match_frame_rate", true)
+        set(value) { prefs.edit().putBoolean("match_frame_rate", value).apply() }
+
+    /** The channels watched most recently, newest first (adult channels are never kept). */
+    var recentChannels: List<String>
+        get() = prefs.getString(s("recent_channels"), "")!!.split(',').filter { it.isNotBlank() }
+        set(value) { prefs.edit().putString(s("recent_channels"), value.joinToString(",")).apply() }
 
     /** The group the last channel was played from, so the app opens in that group and not in All channels. */
     var lastGroupId: String

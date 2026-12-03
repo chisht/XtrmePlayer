@@ -59,6 +59,8 @@ class SearchActivity : ThemedActivity() {
             if (all.size > 1) all.firstOrNull { it.id == app.xtrmeplayer.data.ProviderState.activeId(this) }?.let { binding.searchHeading.text = "Search  \u00B7  ${it.name}" }
         }
         binding.close.setOnClickListener { finish() }
+        binding.speak.scaleOnFocus(1.05f)
+        binding.speak.setOnClickListener { speak() }
         onBackPressedDispatcher.addCallback(this, closeSection)
         for (pill in listOf(binding.searchAll, binding.searchGuide)) pill.scaleOnFocus(1.06f)
         binding.close.scaleOnFocus(1.05f)
@@ -83,6 +85,19 @@ class SearchActivity : ThemedActivity() {
     private fun openFullScreen(channel: app.xtrmeplayer.data.Channel, among: List<String>? = null) {
         if (mini.active && mini.channel?.id == channel.id) mini.handOff() else mini.release()
         startActivity(if (among != null) PlayerActivity.channelIntent(this, channel.id, among) else PlayerActivity.channelIntent(this, channel.id, "*", false))
+    }
+
+    private val speech = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val said = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!said.isNullOrBlank()) { binding.query.setText(said); binding.query.setSelection(said.length); binding.results.requestFocus() }
+    }
+
+    /** Voice search through the system's speech recogniser (the Google app on Google TV). */
+    private fun speak() {
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say a channel, movie or programme")
+        try { speech.launch(intent) } catch (_: Exception) { Toast.makeText(this, "Voice search is not available on this device", Toast.LENGTH_LONG).show() }
     }
 
     override fun onStart() { super.onStart(); mini.resume() }
@@ -236,14 +251,14 @@ class SearchActivity : ThemedActivity() {
         if (movies.isNotEmpty()) rows += Row.Header("Movies (${movies.size})")
         movies.forEach { m ->
             rows += Row.Item(m.name, listOf("Movie", m.rating.takeIf { it.isNotBlank() }?.let { "rated $it" }).filterNotNull().joinToString("  ·  ")) {
-                remember(); startActivity(PlayerActivity.mediaIntent(this, m.id))
+                remember(); startActivity(DetailsActivity.intent(this, "movies", m.id, m.name))
             }
         }
         val series = db.searchMedia("series", q, hide, limit = 2000)
         if (series.isNotEmpty()) rows += Row.Header("Series (${series.size})")
         series.forEach { s ->
             rows += Row.Item(s.name, "Series  ·  select to see the episodes") {
-                remember(); startActivity(SeriesActivity.intent(this, s.id, s.name))
+                remember(); startActivity(DetailsActivity.intent(this, "series", s.id, s.name))
             }
         }
         return rows

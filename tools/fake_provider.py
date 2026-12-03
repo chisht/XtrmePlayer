@@ -57,7 +57,7 @@ VOD = [
 ]
 SERIES_CATEGORIES = [{"category_id": "20", "category_name": "Drama"}]
 SERIES = [{"name": "Beach Show", "series_id": 77, "cover": "", "plot": "p", "rating": "8", "category_id": "20"}]
-SERIES_INFO = {"info": {"name": "Beach Show"}, "episodes": {"1": [
+SERIES_INFO = {"info": {"name": "Beach Show", "plot": "A show about a beach", "genre": "Drama", "cast": "Cy Cast"}, "episodes": {"1": [
     {"id": "9001", "episode_num": 2, "title": "E2", "container_extension": "mp4", "season": 1, "info": {}},
     {"id": "9000", "episode_num": 1, "title": "E1", "container_extension": "mp4", "season": 1, "info": {}}]}}
 ACCOUNT = {"user_info": {"username": "u", "auth": 1, "status": "Active", "exp_date": "1900000000",
@@ -109,6 +109,10 @@ def api(action, q):
         return table[action]
     if action == "get_series_info":
         return SERIES_INFO
+    if action == "get_vod_info":
+        return {"info": {"plot": "A quiet film about a beach", "cast": "Ann Actor, Bob Player", "director": "Dee Rector", "genre": "Drama",
+                         "releasedate": "2021-06-01", "rating": "7.1", "duration": "01:40:00", "youtube_trailer": "abc123"},
+                "movie_data": {"stream_id": 555}}
     if action == "get_short_epg":
         return short_epg(q.get("stream_id", ""))
     return []

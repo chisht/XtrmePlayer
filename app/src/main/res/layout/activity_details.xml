@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="?attr/xpBackground">
+    <ImageView android:id="@+id/backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.22" android:contentDescription="@null" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:paddingStart="48dp" android:paddingEnd="48dp" android:paddingTop="32dp" android:paddingBottom="32dp">
+        <ImageView android:id="@+id/poster" android:layout_width="220dp" android:layout_height="330dp" android:scaleType="fitCenter" android:background="@drawable/logo_tile" android:contentDescription="@null" />
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:layout_marginStart="32dp">
+            <TextView android:id="@+id/detailsTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="28sp" android:textStyle="bold" android:textColor="?attr/xpTextPrimary" android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/detailsMeta" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textSize="15sp" android:textColor="?attr/xpAccent" />
+            <TextView android:id="@+id/detailsPlot" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:textSize="16sp" android:textColor="?attr/xpTextSecondary" android:maxLines="8" android:ellipsize="end" />
+            <TextView android:id="@+id/detailsPeople" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:textSize="13sp" android:textColor="?attr/xpTextMuted" android:maxLines="4" android:ellipsize="end" />
+            <View android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:clipChildren="false">
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:clipChildren="false">
+                    <Button android:id="@+id/playButton" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Play" />
+                    <Button android:id="@+id/restartButton" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Watch from the start" android:visibility="gone" />
+                    <Button android:id="@+id/trailerButton" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Trailer" android:visibility="gone" />
+                    <Button android:id="@+id/watchedButton" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginEnd="10dp" android:text="Mark as watched" android:visibility="gone" />
+                    <Button android:id="@+id/closeDetails" style="@style/TvButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Back" />
+                </LinearLayout>
+            </HorizontalScrollView>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
