@@ -26,6 +26,18 @@ class SettingsActivity : ThemedActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val store by lazy { CredentialStore(this) }
 
+    // Channel up/down (the Page up/down keys) scroll the long page a screen at a time.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val key = app.xtrmeplayer.data.KeyMapStore.get(this).resolve(app.xtrmeplayer.data.KeyContext.BROWSE, event.keyCode)
+            if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP || key == app.xtrmeplayer.data.KeyAction.PAGE_DOWN) {
+                (binding.root as? android.widget.ScrollView)?.pageScroll(if (key == app.xtrmeplayer.data.KeyAction.PAGE_UP) android.view.View.FOCUS_UP else android.view.View.FOCUS_DOWN)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onResume() {
         super.onResume()
         showHidden(AppPrefs(this))
@@ -155,7 +167,10 @@ class SettingsActivity : ThemedActivity() {
         binding.accountCheck.setOnClickListener { checkAccount() }
         setupTrakt()
         if (credentials.configured) checkAccount()
+        binding.unhide.scaleOnFocus(1.05f)
         binding.unhide.setOnClickListener { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
+        binding.revealHidden.scaleOnFocus(1.05f)
+        binding.revealHidden.setOnClickListener { chooseReveal(this, prefs) { showHidden(prefs) } }
         binding.advancedToggle.setOnClickListener {
             val open = binding.advancedBox.visibility != View.VISIBLE
             binding.advancedBox.visibility = if (open) View.VISIBLE else View.GONE
@@ -314,8 +329,9 @@ class SettingsActivity : ThemedActivity() {
     }
 
     private fun showHidden(prefs: AppPrefs) {
-        val count = prefs.hiddenChannels.size + prefs.hiddenGroups.size
-        binding.unhide.text = if (count == 0) "Manage groups" else "Manage groups ($count hidden)"
+        val count = prefs.hiddenChannels.size + prefs.storedHiddenGroups.size
+        binding.unhide.text = if (count == 0) "Manage groups (hide or show several at once)" else "Manage groups ($count hidden)"
+        binding.revealHidden.text = "Hidden groups: " + revealLabel(prefs)
     }
 
     private fun showStartIn(prefs: AppPrefs) {

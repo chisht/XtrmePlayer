@@ -10,6 +10,7 @@
         <Button android:id="@+id/tickMenu" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tick groups\u2026" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/hideSelected" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Hide selected" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/showSelected" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show selected" android:layout_marginBottom="8dp" />
+        <Button android:id="@+id/revealHidden" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show hidden groups" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/clearSelection" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Clear ticks" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/showChannels" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show hidden channels" android:layout_marginBottom="8dp" />
         <Button android:id="@+id/close" style="@style/TvButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Back" />
