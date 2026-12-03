@@ -43,6 +43,7 @@ class SettingsActivity : ThemedActivity() {
 
     /** No file picker on some TVs: the backup then goes to the Downloads folder instead. */
     private fun exportToDownloads() {
+        if (android.os.Build.VERSION.SDK_INT < 29) { Toast.makeText(this, "This TV has no file picker, so the backup cannot be saved", Toast.LENGTH_LONG).show(); return }
         try {
             val values = android.content.ContentValues().apply {
                 put(android.provider.MediaStore.Downloads.DISPLAY_NAME, "xtrmeplayer-backup.json")
