@@ -538,6 +538,12 @@ class PlayerActivity : ThemedActivity() {
             binding.playerView.player = null
             player = null
             SharedStream.offer(exo, channel)
+        } else if (isFinishing && !currentLive && exo != null) {
+            // Catch-up / VOD: stop now, not in onStop, which runs after the screen underneath has started live again.
+            saveWatch(); finishTrakt()
+            binding.playerView.removeCallbacks(saveTick); binding.playerView.removeCallbacks(retryPlayback)
+            binding.playerView.player = null
+            exo.release(); player = null
         }
     }
 

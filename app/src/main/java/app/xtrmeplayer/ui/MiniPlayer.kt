@@ -119,7 +119,11 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
      * stream back. Take it; if it never came back (the player was closed another way), start the channel again.
      */
     fun adoptReturned() {
-        if (!handedOff) return
+        if (!handedOff) {
+            // Nobody here handed a stream over, so one offered by a closing full screen is unclaimed: stop it now.
+            SharedStream.takeAny()?.first?.release()
+            return
+        }
         handedOff = false
         val back = SharedStream.takeAny()
         if (back != null) {
