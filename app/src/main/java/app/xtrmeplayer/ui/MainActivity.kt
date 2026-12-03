@@ -291,7 +291,7 @@ class MainActivity : ThemedActivity() {
                 addAll(loadedCategories.filterNot { prefs.groupKey(kind(), it.id) in hidden })
             }
             // A fresh start opens in the group the last channel was played from, not in All channels.
-            if (startupPending && mode == "live" && prefs.lastGroupId.isNotBlank() && categories.any { it.id == prefs.lastGroupId }) categoryId = prefs.lastGroupId
+            if (startupPending && mode == "live" && prefs.lastGroupId.isNotBlank() && categories.any { it.id == prefs.lastGroupId && !it.adult }) categoryId = prefs.lastGroupId
             if (categories.none { it.id == categoryId }) categoryId = "*"
             categoryAdapter.selected = categoryId
             categoryAdapter.submitList(categories)
@@ -606,7 +606,7 @@ class MainActivity : ThemedActivity() {
 
     /** Starts a channel in the mini player and remembers the group it was chosen from, for the next start. */
     private fun playMini(channel: Channel) {
-        prefs.lastGroupId = categoryId
+        if (!channel.adult && categories.none { it.id == categoryId && it.adult }) prefs.lastGroupId = categoryId
         mini.play(channel)
     }
 
