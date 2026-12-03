@@ -80,7 +80,7 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
         val now = System.currentTimeMillis()
         if (!channel.archive || from >= now - 30 * 60_000L) return base
         val archive = archiveListing(channel).filter { it.stop > from && it.start < to }
-        return Catchup.merge(base, archive, now)
+        return Catchup.merge(base, archive, now, Catchup.windowStart(channel, now) ?: 0L)
     }
 
     private suspend fun archiveListing(channel: Channel): List<Programme> {
