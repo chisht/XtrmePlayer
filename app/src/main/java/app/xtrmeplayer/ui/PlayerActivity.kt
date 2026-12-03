@@ -162,7 +162,7 @@ class PlayerActivity : ThemedActivity() {
             }
             // Pick up where it stopped.
             val saved = watchKey?.let { key -> withContext(Dispatchers.IO) { db.watch(key) } }
-            startPositionMs = WatchProgress.resumePoint(saved)
+            startPositionMs = if (intent.getBooleanExtra(EXTRA_FROM_START, false)) 0 else WatchProgress.resumePoint(saved)
             if (startPositionMs > 0) Toast.makeText(this, "Resuming from ${WatchProgress.clock(startPositionMs)}", Toast.LENGTH_SHORT).show()
             binding.playerView.findViewById<android.widget.TextView>(R.id.barTitle)?.text = title
             if (url == null) { finish(); return }
@@ -560,6 +560,7 @@ class PlayerActivity : ThemedActivity() {
         const val EXTRA_FAVOURITES = "favourites"
         const val EXTRA_LIST = "list"
         const val EXTRA_MOVIE = "movie"
+        const val EXTRA_FROM_START = "from_start"
         const val EXTRA_EPISODE_URL = "episode_url"
         const val EXTRA_TITLE = "title"
         const val EXTRA_WATCH_KEY = "watch_key"

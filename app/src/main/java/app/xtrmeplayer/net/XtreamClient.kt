@@ -83,6 +83,28 @@ class XtreamClient(
         String(java.util.Base64.getMimeDecoder().decode(value), Charsets.UTF_8).trim()
     } catch (_: IllegalArgumentException) { value.trim() }
 
+    /** Plot, cast, trailer and so on for a movie ("movies") or a series ("series"). Fields the provider leaves out stay empty. */
+    suspend fun details(kind: String, id: String): app.xtrmeplayer.data.MediaDetails {
+        val root = if (kind == "movies") requestObject("get_vod_info", mapOf("vod_id" to id)) else requestObject("get_series_info", mapOf("series_id" to id))
+        val info = root["info"] as? JsonObject ?: return app.xtrmeplayer.data.MediaDetails()
+        val backdrop = (info["backdrop_path"] as? JsonArray)?.firstOrNull()?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            ?: info.value("backdrop_path", "backdrop")
+        val seconds = info.value("duration_secs").toLongOrNull()
+        val runtime = info.value("duration").ifBlank { if (seconds != null && seconds > 0) "${seconds / 60} min" else "" }
+        return app.xtrmeplayer.data.MediaDetails(
+            plot = info.value("plot", "description", "overview"),
+            cast = info.value("cast", "actors"),
+            director = info.value("director"),
+            genre = info.value("genre"),
+            year = Regex("(19|20)\\d\\d").find(info.value("releasedate", "releaseDate", "release_date", "year"))?.value.orEmpty(),
+            rating = info.value("rating"),
+            runtime = runtime,
+            trailer = info.value("youtube_trailer", "trailer"),
+            backdrop = backdrop.orEmpty().takeIf { it.startsWith("http") }.orEmpty(),
+            poster = info.value("movie_image", "cover").takeIf { it.startsWith("http") }.orEmpty(),
+        )
+    }
+
     suspend fun seriesInfo(seriesId: String): List<Episode> {
         val root = requestObject("get_series_info", mapOf("series_id" to seriesId))
         val seasons = root["episodes"] as? JsonObject ?: return emptyList()

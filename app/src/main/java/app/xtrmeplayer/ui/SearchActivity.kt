@@ -251,14 +251,14 @@ class SearchActivity : ThemedActivity() {
         if (movies.isNotEmpty()) rows += Row.Header("Movies (${movies.size})")
         movies.forEach { m ->
             rows += Row.Item(m.name, listOf("Movie", m.rating.takeIf { it.isNotBlank() }?.let { "rated $it" }).filterNotNull().joinToString("  ·  ")) {
-                remember(); startActivity(PlayerActivity.mediaIntent(this, m.id))
+                remember(); startActivity(DetailsActivity.intent(this, "movies", m.id, m.name))
             }
         }
         val series = db.searchMedia("series", q, hide, limit = 2000)
         if (series.isNotEmpty()) rows += Row.Header("Series (${series.size})")
         series.forEach { s ->
             rows += Row.Item(s.name, "Series  ·  select to see the episodes") {
-                remember(); startActivity(SeriesActivity.intent(this, s.id, s.name))
+                remember(); startActivity(DetailsActivity.intent(this, "series", s.id, s.name))
             }
         }
         return rows

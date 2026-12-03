@@ -819,8 +819,7 @@ class MainActivity : ThemedActivity() {
     }
 
     private fun openMedia(item: MediaItem) {
-        if (mode == "series") startActivity(SeriesActivity.intent(this, item.id, item.name))
-        else startActivity(PlayerActivity.mediaIntent(this, item.id))
+        startActivity(DetailsActivity.intent(this, if (mode == "series") "series" else "movies", item.id, item.name))
     }
 
     companion object {

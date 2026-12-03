@@ -549,6 +549,17 @@ def run():
         check("a film called 'Sexy Beast' is not treated as adult", "Sexy Beast (2000)" in shown)
         check("movies in an adult group stay hidden", "Blue film" not in shown)
         screenshot("movies")
+        # A movie opens its details page first: plot, cast, and the Play and Trailer buttons.
+        tap(find(root, "title", text="Beach Movie (2021)"))
+        root, _ = wait_for("movie details", lambda r: find(r, "detailsPlot", contains="quiet film about a beach") is not None, 20)
+        check("a movie opens a details page with the provider's plot", root is not None, "; ".join(texts())[:300])
+        if root is not None:
+            check("the details page has Play and Trailer buttons and the cast",
+                  find(root, "playButton") is not None and find(root, "trailerButton") is not None and find(root, "detailsPeople", contains="Ann Actor") is not None,
+                  "; ".join(texts(root))[:300])
+            screenshot("movie-details")
+        key(4)  # Back from the details page to the movie list
+        time.sleep(1)
     key(4)  # Back from Movies returns to the main menu
     root, _ = wait_for("main menu after Movies", lambda r: find(r, "hubLive"), 10)
     check("Back from a section returns to the main menu", root is not None, "; ".join(texts())[:200])
