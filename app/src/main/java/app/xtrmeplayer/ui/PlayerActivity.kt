@@ -44,6 +44,9 @@ class PlayerActivity : ThemedActivity() {
     private lateinit var binding: ActivityPlayerBinding
     private var player: ExoPlayer? = null
     private val db by lazy { PlayerDb.get(this) }
+    /** Group names by id, shown beside the channel name in the bar. Filled in a moment after the screen opens. */
+    private var groupNames: Map<String, String> = emptyMap()
+    private fun showGroup(channel: Channel) { binding.channelGroup.text = groupNames[channel.categoryId].orEmpty() }
     private val epg by lazy { EpgRepository.get(this) }
     private val client by lazy { XtreamClient(CredentialStore(this).load()) }
 
@@ -109,6 +112,10 @@ class PlayerActivity : ThemedActivity() {
         onBackPressedDispatcher.addCallback(this, closeOverlayOnBack)
         postponeEnterTransition()
         binding.root.postDelayed({ startPostponedEnterTransition() }, 600)
+        lifecycleScope.launch {
+            groupNames = withContext(Dispatchers.IO) { db.categories("live").associate { it.id to it.name } }
+            channels.getOrNull(position)?.let(::showGroup)
+        }
         lifecycleScope.launch { loadSource(savedInstanceState != null) }
         watchStreams()
     }
