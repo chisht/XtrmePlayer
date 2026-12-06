@@ -113,6 +113,8 @@ class SyncManager(context: Context) {
                 val (earliest, past) = db.guideHistory(System.currentTimeMillis())
                 CrashLog.note(appContext, "Guide history after import: $past programmes already aired, earliest " +
                     (if (earliest > 0) java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(earliest)) else "none"))
+                db.tidy()
+                DetailsCache.prune(appContext)
                 "$programmes programmes, $matched of ${channels.size} channels matched"
             }
         // Seen on a real provider: the big guide file died part-way with "stream was reset: PROTOCOL_ERROR" (HTTP/2).

@@ -108,6 +108,23 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /**
+     * Housekeeping after a refresh: episodes of series the provider no longer lists go, and the database file gives back the
+     * space of everything replaced (SQLite keeps freed pages in the file; the old guide and catalogue are dropped each refresh).
+     */
+    fun tidy() = synchronized(writeLock) {
+        val db = writableDatabase
+        try {
+            db.execSQL("DELETE FROM episodes WHERE series_id NOT IN (SELECT id FROM series)")
+            val free = db.compileStatement("PRAGMA freelist_count").simpleQueryForLong()
+            val pages = db.compileStatement("PRAGMA page_count").simpleQueryForLong()
+            if (free > 500 && free * 5 > pages) db.execSQL("VACUUM")
+            db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+        } catch (e: Exception) {
+            CrashLog.note(appContext, "Storage tidy-up skipped: ${e.message}")
+        }
+    }
+
     fun replaceEpisodes(seriesId: String, episodes: List<Episode>) = synchronized(writeLock) {
         replaceEpisodesLocked(seriesId, episodes)
     }

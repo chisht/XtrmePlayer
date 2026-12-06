@@ -36,6 +36,12 @@ object DetailsCache {
         return File(dir, "${ProviderState.activeId(context)}_${kind}_${id.filter { it.isLetterOrDigit() }}.json")
     }
 
+    /** Drops cached details not touched for 30 days. */
+    fun prune(context: Context) {
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 3_600_000
+        try { File(context.cacheDir, "details").listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() } } catch (_: Exception) {}
+    }
+
     fun load(context: Context, kind: String, id: String): MediaDetails? =
         file(context, kind, id).takeIf { it.exists() }?.let { MediaDetails.fromJson(it.readText()) }
 
