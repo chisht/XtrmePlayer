@@ -125,6 +125,9 @@ class XtreamClient(
                     extension = item.value("container_extension").ifBlank { "mp4" },
                     plot = info?.value("plot", "overview") ?: "",
                     image = info?.value("movie_image", "cover") ?: "",
+                    airDate = info?.value("releasedate", "release_date", "air_date", "releaseDate").orEmpty().trim(),
+                    duration = info?.let { i -> i.value("duration_secs").toLongOrNull()?.takeIf { it > 0 }?.let { "${it / 60} min" } ?: i.value("duration") }.orEmpty().trim(),
+                    rating = info?.value("rating").orEmpty().trim().takeIf { it != "0" && it != "0.0" }.orEmpty(),
                 )
             }
         }

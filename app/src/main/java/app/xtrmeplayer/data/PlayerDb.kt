@@ -6,7 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class PlayerDb private constructor(context: Context, val fileName: String) : SQLiteOpenHelper(context, fileName, null, 5) {
+class PlayerDb private constructor(context: Context, val fileName: String) : SQLiteOpenHelper(context, fileName, null, 6) {
     // SQLiteOpenHelper takes the lock on `this` for every getReadableDatabase()/getWritableDatabase() call, so a long
     // synchronized write on this object froze every read on the screen until it finished. Writers use their own lock.
     private val writeLock = Any()
@@ -22,7 +22,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         db.execSQL("CREATE TABLE channels(id TEXT PRIMARY KEY,num INTEGER,name TEXT,logo TEXT,epg_id TEXT,category_id TEXT,pos INTEGER,archive INTEGER DEFAULT 0,archive_days INTEGER DEFAULT 0,adult INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE movies(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,extension TEXT,plot TEXT,rating TEXT,pos INTEGER,adult INTEGER DEFAULT 0)")
         db.execSQL("CREATE TABLE series(id TEXT PRIMARY KEY,name TEXT,image TEXT,category_id TEXT,plot TEXT,rating TEXT,pos INTEGER,adult INTEGER DEFAULT 0)")
-        db.execSQL("CREATE TABLE episodes(id TEXT PRIMARY KEY,series_id TEXT,season INTEGER,number INTEGER,title TEXT,extension TEXT,plot TEXT,image TEXT)")
+        db.execSQL("CREATE TABLE episodes(id TEXT PRIMARY KEY,series_id TEXT,season INTEGER,number INTEGER,title TEXT,extension TEXT,plot TEXT,image TEXT,air_date TEXT DEFAULT '')")
         db.execSQL("CREATE TABLE programmes(channel TEXT,start INTEGER,stop INTEGER,title TEXT,description TEXT)")
         db.execSQL("CREATE INDEX programmes_lookup ON programmes(channel,start)")
         db.execSQL("CREATE TABLE epg_names${EPG_NAMES_SCHEMA}")
@@ -48,6 +48,11 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         if (oldVersion < 3) db.execSQL("CREATE TABLE IF NOT EXISTS epg_names${EPG_NAMES_SCHEMA}")
         if (oldVersion < 4) db.execSQL(WATCH_SCHEMA)
         if (oldVersion < 5) db.execSQL(STREAM_URLS_SCHEMA)
+        if (oldVersion < 6) {
+            // Plots and pictures of episodes now live in a compressed cache file per series; the table keeps the lean part.
+            db.execSQL("ALTER TABLE episodes ADD COLUMN air_date TEXT DEFAULT ''")
+            db.execSQL("UPDATE episodes SET plot='', image=''")
+        }
     }
 
     private fun createIndexes(db: SQLiteDatabase) {
@@ -138,7 +143,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
                 db.insertWithOnConflict("episodes", null, ContentValues().apply {
                     put("id", episode.id); put("series_id", episode.seriesId); put("season", episode.season)
                     put("number", episode.number); put("title", episode.title); put("extension", episode.extension)
-                    put("plot", episode.plot); put("image", episode.image)
+                    put("plot", ""); put("image", ""); put("air_date", episode.airDate)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
             }
             db.setTransactionSuccessful()
@@ -191,7 +196,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
     fun episodes(seriesId: String): List<Episode> = readableDatabase.rawQuery(
         "SELECT * FROM episodes WHERE series_id=? ORDER BY season,number", arrayOf(seriesId)
     ).use { cursor -> cursor.map {
-        Episode(it.string(0), it.string(1), it.int(2), it.int(3), it.string(4), it.string(5), it.string(6), it.string(7))
+        Episode(it.string(0), it.string(1), it.int(2), it.int(3), it.string(4), it.string(5), it.string(6), it.string(7), airDate = it.string(8))
     } }
 
     /** Adds or removes a favourite. Looks and changes on the same connection, under the write lock, so two quick presses cannot race. */

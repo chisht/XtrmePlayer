@@ -41,6 +41,10 @@ data class Episode(
     val extension: String,
     val plot: String = "",
     val image: String = "",
+    /** From the provider's episode info; may be empty. airDate is yyyy-MM-dd when the provider gives that. */
+    val airDate: String = "",
+    val duration: String = "",
+    val rating: String = "",
 )
 data class Programme(
     val channelId: String,
