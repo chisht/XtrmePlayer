@@ -25,6 +25,14 @@ class SeriesActivity : ThemedActivity() {
     private val db by lazy { PlayerDb.get(this) }
     private val seriesId by lazy { intent.getStringExtra(EXTRA_ID).orEmpty() }
     private val episodes = mutableListOf<Episode>()
+    /** What the list shows: the seasons of the series, or the episodes of the season that was opened. */
+    private sealed interface Row { class Season(val number: Int, val count: Int) : Row; class Ep(val episode: Episode) : Row }
+    private var rows: List<Row> = emptyList()
+    private var openSeason: Int? = null
+    private val seasonNumbers get() = episodes.map { it.season }.distinct().sorted()
+    private val backToSeasons = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { val left = openSeason; openSeason = null; showRows(focusSeason = left) }
+    }
     private var watch = mapOf<String, app.xtrmeplayer.data.WatchState>()
     private lateinit var adapter: Adapter
 
@@ -33,7 +41,8 @@ class SeriesActivity : ThemedActivity() {
         binding = ActivitySeriesBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.title.text = intent.getStringExtra(EXTRA_NAME)
-        binding.close.setOnClickListener { finish() }
+        binding.close.setOnClickListener { if (openSeason != null) backToSeasons.handleOnBackPressed() else finish() }
+        onBackPressedDispatcher.addCallback(this, backToSeasons)
         binding.episodes.layoutManager = LinearLayoutManager(this)
         adapter = Adapter()
         binding.episodes.adapter = adapter
@@ -44,9 +53,11 @@ class SeriesActivity : ThemedActivity() {
                     val cached = db.episodes(seriesId)
                     if (cached.isNotEmpty()) cached else XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also { db.replaceEpisodes(seriesId, it) }
                 }
-                episodes.clear(); episodes.addAll(loaded); adapter.notifyDataSetChanged()
+                episodes.clear(); episodes.addAll(loaded)
+                // One season: straight to its episodes. Several: the seasons first, like the series' own page.
+                openSeason = seasonNumbers.singleOrNull()
+                showRows()
                 refreshWatch()
-                binding.status.text = "${loaded.size} episodes"
             } catch (e: Exception) { binding.status.text = e.message ?: "Unable to load episodes" }
         }
     }
@@ -69,6 +80,21 @@ class SeriesActivity : ThemedActivity() {
         refreshWatch()
     }
 
+    private fun showRows(focusSeason: Int? = null) {
+        val open = openSeason
+        rows = if (open == null) seasonNumbers.map { n -> Row.Season(n, episodes.count { it.season == n }) }
+               else episodes.filter { it.season == open }.map { Row.Ep(it) }
+        backToSeasons.isEnabled = open != null && seasonNumbers.size > 1
+        adapter.notifyDataSetChanged()
+        binding.status.text = if (open == null) "${seasonNumbers.size} seasons  \u00B7  ${episodes.size} episodes  \u00B7  select a season"
+            else (if (seasonNumbers.size > 1) "Season $open  \u00B7  " else "") + "${rows.size} episodes" + if (seasonNumbers.size > 1) "  \u00B7  Back returns to the seasons" else ""
+        binding.episodes.scrollToPosition(0)
+        binding.episodes.post {
+            val at = if (focusSeason != null) rows.indexOfFirst { it is Row.Season && it.number == focusSeason }.coerceAtLeast(0) else 0
+            binding.episodes.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus()
+        }
+    }
+
     /** Reloads what has been watched and redraws only the episodes that changed, so focus stays put. */
     private fun refreshWatch() {
         lifecycleScope.launch {
@@ -78,7 +104,10 @@ class SeriesActivity : ThemedActivity() {
             }
             val old = watch
             watch = new
-            episodes.forEachIndexed { index, e -> if (old[e.id] != new[e.id]) adapter.notifyItemChanged(index) }
+            rows.forEachIndexed { index, row ->
+                if (row is Row.Season) adapter.notifyItemChanged(index)
+                else if (row is Row.Ep && old[row.episode.id] != new[row.episode.id]) adapter.notifyItemChanged(index)
+            }
         }
     }
 
@@ -106,9 +135,20 @@ class SeriesActivity : ThemedActivity() {
     inner class Adapter : RecyclerView.Adapter<Adapter.Holder>() {
         inner class Holder(val binding: RowEpisodeBinding) : RecyclerView.ViewHolder(binding.root)
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(RowEpisodeBinding.inflate(LayoutInflater.from(parent.context), parent, false))
-        override fun getItemCount() = episodes.size
+        override fun getItemCount() = rows.size
         override fun onBindViewHolder(holder: Holder, position: Int) {
-            val episode = episodes[position]
+            val row = rows[position]
+            if (row is Row.Season) {
+                val watchedCount = episodes.count { it.season == row.number && watch[it.id]?.watched == true }
+                holder.binding.title.text = "Season ${row.number}"
+                holder.binding.description.text = "${row.count} episodes" + if (watchedCount > 0) "  \u00B7  $watchedCount watched" else ""
+                // The season's first episode as its picture.
+                holder.binding.image.load(episodes.firstOrNull { it.season == row.number }?.image) { placeholder(app.xtrmeplayer.R.drawable.poster_placeholder); error(app.xtrmeplayer.R.drawable.poster_placeholder) }
+                holder.itemView.setOnClickListener { openSeason = row.number; showRows() }
+                holder.itemView.setOnLongClickListener(null)
+                return
+            }
+            val episode = (row as Row.Ep).episode
             val state = watch[episode.id]
             val mark = when {
                 state?.watched == true -> "\u2713 "

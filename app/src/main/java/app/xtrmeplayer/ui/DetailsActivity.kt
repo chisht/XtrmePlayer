@@ -89,7 +89,7 @@ class DetailsActivity : ThemedActivity() {
     }
 
     private fun refreshButtons() {
-        if (!isMovie) { binding.playButton.text = "Episodes"; return }
+        if (!isMovie) { binding.playButton.text = "Seasons and episodes"; return }
         val state = db.watch("movie:$id")
         val resume = WatchProgress.resumePoint(state)
         binding.playButton.text = if (resume > 0) "Resume from ${WatchProgress.clock(resume)}" else if (state?.watched == true) "Watch again" else "Play"
