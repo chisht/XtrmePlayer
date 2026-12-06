@@ -20,6 +20,7 @@ class DeepLinkActivity : ThemedActivity() {
             HubActivity.open(this) // so Back from the player lands on the main menu
             val episode = if (kind == "episode") app.xtrmeplayer.data.PlayerDb.get(this).episodes(seriesId).firstOrNull { it.id == id } else null
             startActivity(when {
+                kind == "channel" -> PlayerActivity.channelIntent(this, id, "*", false)
                 kind == "movie" -> PlayerActivity.mediaIntent(this, id)
                 episode != null -> PlayerActivity.episodeIntent(
                     this, app.xtrmeplayer.net.XtreamClient(store.load()).episodeUrl(episode.id, episode.extension),

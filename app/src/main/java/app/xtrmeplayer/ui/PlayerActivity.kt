@@ -598,6 +598,7 @@ class PlayerActivity : ThemedActivity() {
     override fun onStop() {
         super.onStop()
         stopSession()
+        app.xtrmeplayer.data.HomeRows.refreshAsync(this)
         saveWatch()
         finishTrakt()
         binding.playerView.removeCallbacks(saveTick)

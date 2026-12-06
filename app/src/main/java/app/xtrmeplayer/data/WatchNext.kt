@@ -25,11 +25,14 @@ object WatchNext {
                 if (seriesId.isNotBlank()) appendQueryParameter("series", seriesId)
             }.build()
 
+    /** A live channel, for the optional home-screen rows. */
+    fun channelLink(providerId: String, id: String, name: String): Uri = link(providerId, "channel", id, name)
+
     /** (provider, kind, id, name, series id) from a link made by [link], or null for anything else. */
     fun parse(uri: Uri?): List<String>? {
         if (uri == null || uri.scheme != "xtrmeplayer" || uri.host != "watch") return null
         val parts = uri.pathSegments
-        if (parts.size != 3 || parts[1] !in setOf("movie", "series", "episode")) return null
+        if (parts.size != 3 || parts[1] !in setOf("movie", "series", "episode", "channel")) return null
         return listOf(parts[0], parts[1], parts[2], uri.getQueryParameter("name").orEmpty(), uri.getQueryParameter("series").orEmpty())
     }
 
