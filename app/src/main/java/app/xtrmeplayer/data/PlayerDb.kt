@@ -378,7 +378,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         /** A playlist (M3U) provider has no stream ids to build links from: each channel or movie carries its own link. */
         const val STREAM_URLS_SCHEMA = "CREATE TABLE IF NOT EXISTS stream_urls(id TEXT PRIMARY KEY,url TEXT NOT NULL)"
         const val WATCH_SCHEMA = "CREATE TABLE IF NOT EXISTS watch(key TEXT PRIMARY KEY,title TEXT,position_ms INTEGER,duration_ms INTEGER,watched INTEGER DEFAULT 0,updated INTEGER,series_id TEXT DEFAULT '')"
-        const val MEDIA_LIST_LIMIT = 2000
+        const val MEDIA_LIST_LIMIT = 50_000
         @Volatile private var instance: PlayerDb? = null
         /** The database in use right now, if any (for code that has no context at hand). */
         fun current(): PlayerDb? = instance
