@@ -52,9 +52,12 @@ class SeriesActivity : ThemedActivity() {
                 val loaded = withContext(Dispatchers.IO) {
                     val stored = db.episodes(seriesId)
                     val cached = if (stored.isNotEmpty()) app.xtrmeplayer.data.EpisodeCache.merge(this@SeriesActivity, seriesId, stored) else null
-                    cached ?: XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also {
-                        db.replaceEpisodes(seriesId, it); app.xtrmeplayer.data.EpisodeCache.save(this@SeriesActivity, seriesId, it)
-                    }
+                    // No cache (expired, or cleared by Android): fetch again. Offline, the stored titles and dates still show.
+                    cached ?: try {
+                        XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also {
+                            db.replaceEpisodes(seriesId, it); app.xtrmeplayer.data.EpisodeCache.save(this@SeriesActivity, seriesId, it)
+                        }
+                    } catch (e: Exception) { if (stored.isNotEmpty()) stored else throw e }
                 }
                 episodes.clear(); episodes.addAll(loaded)
                 // One season: straight to its episodes. Several: the seasons first, like the series' own page.
