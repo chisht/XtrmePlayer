@@ -25,9 +25,13 @@ class WatchNextTest {
         assertEquals(listOf("1", "episode", "9001", "Beach Show", "77"), parts)
     }
 
+    @Test fun aChannelLinkIsUnderstood() {
+        assertEquals(listOf("1", "channel", "5", "News", ""), WatchNext.parse(WatchNext.channelLink("1", "5", "News")))
+    }
+
     @Test fun otherLinksAreIgnored() {
         assertNull(WatchNext.parse(Uri.parse("https://example.com/watch/1/movie/5")))
-        assertNull(WatchNext.parse(Uri.parse("xtrmeplayer://watch/1/channel/5")))
+        assertNull(WatchNext.parse(Uri.parse("xtrmeplayer://watch/1/radio/5")))
         assertNull(WatchNext.parse(null))
     }
 }
