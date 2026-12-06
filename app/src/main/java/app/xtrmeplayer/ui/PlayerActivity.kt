@@ -172,8 +172,46 @@ class PlayerActivity : ThemedActivity() {
         }
     }
 
+    /**
+     * A media session makes Android send the media buttons of a Bluetooth headset (play/pause, next, previous) and of
+     * other remotes to this screen; without one they go nowhere.
+     */
+    private var session: android.media.session.MediaSession? = null
+
+    private fun startSession() {
+        if (session != null) return
+        val s = android.media.session.MediaSession(this, "XtrmePlayer")
+        s.setCallback(object : android.media.session.MediaSession.Callback() {
+            override fun onPlay() { player?.play(); publishPlaybackState() }
+            override fun onPause() { player?.pause(); publishPlaybackState() }
+            override fun onStop() { player?.pause(); publishPlaybackState() }
+            override fun onSkipToNext() { if (currentLive) playChannel(position + 1) else seek(1) }
+            override fun onSkipToPrevious() { if (currentLive) playChannel(position - 1) else seek(-1) }
+            override fun onFastForward() { if (!currentLive) seek(1) }
+            override fun onRewind() { if (!currentLive) seek(-1) }
+        })
+        s.isActive = true
+        session = s
+        publishPlaybackState()
+    }
+
+    private fun publishPlaybackState() {
+        val s = session ?: return
+        val playing = player?.isPlaying == true || player?.playWhenReady == true
+        val actions = android.media.session.PlaybackState.ACTION_PLAY or android.media.session.PlaybackState.ACTION_PAUSE or
+            android.media.session.PlaybackState.ACTION_PLAY_PAUSE or android.media.session.PlaybackState.ACTION_STOP or
+            android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT or android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            android.media.session.PlaybackState.ACTION_FAST_FORWARD or android.media.session.PlaybackState.ACTION_REWIND
+        s.setPlaybackState(android.media.session.PlaybackState.Builder().setActions(actions)
+            .setState(if (playing) android.media.session.PlaybackState.STATE_PLAYING else android.media.session.PlaybackState.STATE_PAUSED,
+                player?.currentPosition ?: 0L, if (playing) 1f else 0f).build())
+    }
+
+    private fun stopSession() { session?.let { it.isActive = false; it.release() }; session = null }
+
     override fun onStart() {
         super.onStart()
+        startSession()
         // The player is released in onStop; rebuild and resume after Home / app switching.
         if (player == null && (channels.isNotEmpty() || currentUrl != null)) {
             ensurePlayer(vod = !currentLive)
@@ -185,6 +223,7 @@ class PlayerActivity : ThemedActivity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) = refreshStreamInfo()
                 override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) = refreshStreamInfo()
                 override fun onRenderedFirstFrame() { frameSeen = true; recoveries = 0 }
+                override fun onIsPlayingChanged(isPlaying: Boolean) = publishPlaybackState()
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) retries = 0
                     if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
@@ -487,6 +526,15 @@ class PlayerActivity : ThemedActivity() {
         if (event.action == KeyEvent.ACTION_DOWN) {
             android.util.Log.i("PlayerActivity", "key ${KeyEvent.keyCodeToString(event.keyCode)} repeat=${event.repeatCount} live=$currentLive position=$position of ${channels.size}")
         }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val exo = player
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
+                    if (exo != null) { if (exo.isPlaying || exo.playWhenReady) exo.pause() else exo.play(); publishPlaybackState(); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> { exo?.play(); publishPlaybackState(); return true }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> { exo?.pause(); publishPlaybackState(); return true }
+            }
+        }
         if (!currentLive && event.action == KeyEvent.ACTION_DOWN) {
             // While the on-screen controls are up, left/right move between their buttons (subtitles, audio, settings).
             val dpadSeeks = !binding.playerView.isControllerFullyVisible
@@ -549,6 +597,7 @@ class PlayerActivity : ThemedActivity() {
 
     override fun onStop() {
         super.onStop()
+        stopSession()
         saveWatch()
         finishTrakt()
         binding.playerView.removeCallbacks(saveTick)
