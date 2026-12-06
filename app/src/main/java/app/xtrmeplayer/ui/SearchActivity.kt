@@ -169,25 +169,18 @@ class SearchActivity : ThemedActivity() {
         job?.cancel()
         showSearching(q)
         job = lifecycleScope.launch {
-            val count: Int
-            if (guideMode) {
-                guideSections = withContext(Dispatchers.IO) { searchGuide(q) }
-                openSection = null
-                renderGuide()
-                count = guideSections.sumOf { it.second.size }
-            } else {
-                val rows = withContext(Dispatchers.IO) { searchLibrary(q) }
-                closeSection.isEnabled = false
-                adapter.rows = rows
-                count = rows.count { it is Row.Item }
-            }
+            guideSections = withContext(Dispatchers.IO) { if (guideMode) searchGuide(q) else searchLibrary(q) }
+            // Library search with a single kind of hit opens that list straight away; otherwise a menu of the kinds comes first.
+            openSection = if (!guideMode && guideSections.size == 1) 0 else null
+            renderGuide()
+            val count = guideSections.sumOf { it.second.size }
             binding.searchProgress.visibility = android.view.View.INVISIBLE
             statusBase = if (count == 0) "Nothing found for \"$q\"" + (if (guideMode) guideRange() else "") else "$count results"
             updateStatus()
         }
     }
 
-    // Guide search shows a small menu first (Catch-up, On now, Future, with counts); choosing one opens its list.
+    // Both searches show a small menu first (Channels / Movies / Series, or Catch-up / On now / Future, with counts); choosing one opens its list.
     private var guideSections: List<Pair<String, List<Row.Item>>> = emptyList()
     private var openSection: Int? = null
     private val closeSection = object : androidx.activity.OnBackPressedCallback(false) {
@@ -201,7 +194,7 @@ class SearchActivity : ThemedActivity() {
             guideSections.mapIndexed { index, (title, items) ->
                 Row.Item("$title (${items.size})", "Select to see the list") { openSection = index; renderGuide(); focusFirstResult() }
             }
-        } else listOf<Row>(Row.Header("${guideSections[open].first} (${guideSections[open].second.size})  \u00B7  Back returns to the menu")) + guideSections[open].second
+        } else listOf<Row>(Row.Header("${guideSections[open].first} (${guideSections[open].second.size})" + if (guideSections.size > 1) "  \u00B7  Back returns to the menu" else "")) + guideSections[open].second
     }
 
     private fun focusFirstResult() {
@@ -235,33 +228,31 @@ class SearchActivity : ThemedActivity() {
 
     // ------------------------------------------------------------------ the two searches
 
-    private fun searchLibrary(q: String): List<Row> {
+    private fun searchLibrary(q: String): List<Pair<String, List<Row.Item>>> {
         val hide = prefs.hideAdult
-        val rows = mutableListOf<Row>()
         val channels = db.searchChannels(q, hide, limit = 2000)
         val groups = groupNames()
-        if (channels.isNotEmpty()) rows += Row.Header("Channels (${channels.size})")
         val among = channels.map { it.id }
-        channels.forEach { c ->
-            rows += Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  " + groups[c.categoryId].let { if (it.isNullOrBlank()) "" else "$it  ·  " } + "select to watch", preview = Row.Preview(c)) {
+        val channelRows = channels.map { c ->
+            Row.Item((if (c.number > 0) "${c.number}  " else "") + c.name, "Live channel  ·  " + groups[c.categoryId].let { if (it.isNullOrBlank()) "" else "$it  ·  " } + "select to watch", preview = Row.Preview(c)) {
                 remember(); openFullScreen(c, among)
             }
         }
-        val movies = db.searchMedia("movies", q, hide, limit = 2000)
-        if (movies.isNotEmpty()) rows += Row.Header("Movies (${movies.size})")
-        movies.forEach { m ->
-            rows += Row.Item(m.name, listOf("Movie", m.rating.takeIf { it.isNotBlank() }?.let { "rated $it" }).filterNotNull().joinToString("  ·  ")) {
+        val movieRows = db.searchMedia("movies", q, hide, limit = 2000).map { m ->
+            Row.Item(m.name, listOf("Movie", m.rating.takeIf { it.isNotBlank() }?.let { "rated $it" }).filterNotNull().joinToString("  ·  ")) {
                 remember(); startActivity(DetailsActivity.intent(this, "movies", m.id, m.name))
             }
         }
-        val series = db.searchMedia("series", q, hide, limit = 2000)
-        if (series.isNotEmpty()) rows += Row.Header("Series (${series.size})")
-        series.forEach { s ->
-            rows += Row.Item(s.name, "Series  ·  select to see the episodes") {
+        val seriesRows = db.searchMedia("series", q, hide, limit = 2000).map { s ->
+            Row.Item(s.name, "Series  ·  select to see the episodes") {
                 remember(); startActivity(DetailsActivity.intent(this, "series", s.id, s.name))
             }
         }
-        return rows
+        return buildList {
+            if (channelRows.isNotEmpty()) add("Channels" to channelRows)
+            if (movieRows.isNotEmpty()) add("Movies" to movieRows)
+            if (seriesRows.isNotEmpty()) add("Series" to seriesRows)
+        }
     }
 
     private var groupNamesCache: Map<String, String>? = null
