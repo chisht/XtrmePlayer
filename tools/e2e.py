@@ -579,9 +579,7 @@ def run():
     check("search screen opens", root is not None)
     tap(find(root, "query"))
     shell("input", "text", "news")
-    root, _ = wait_for("search sections", lambda r: find(r, "resultTitle", contains="Channels (") is not None, 20)
-    check("search is split into sections (Channels first)", root is not None, "; ".join(texts())[:300])
-    tap(find(root, "resultTitle", contains="Channels ("))
+    # Only channels match "news", so the Channels list opens straight away (with its heading).
     root, _ = wait_for("channel hit", lambda r: find(r, "resultTitle", contains="News One") is not None, 20)
     check("searching 'news' finds channels", root is not None, "; ".join(texts())[:300])
     screenshot("search-channels")
