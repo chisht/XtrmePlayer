@@ -106,6 +106,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watch_next", false)
         set(value) { prefs.edit().putBoolean("watch_next", value).apply() }
 
+    /** Optional Favourite channels, Recent channels and On now rows on the Google TV home screen. */
+    var homeRows: Boolean
+        get() = prefs.getBoolean("home_rows", false)
+        set(value) { prefs.edit().putBoolean("home_rows", value).apply() }
+
     /** Text size: 0.85 (small), 1.0 (normal), 1.15 (large) or 1.3 (extra large). Long names fit better when it is smaller. */
     var textScale: Float
         get() = prefs.getFloat("text_scale", 1.0f)

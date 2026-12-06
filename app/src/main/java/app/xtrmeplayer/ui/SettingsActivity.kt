@@ -178,6 +178,8 @@ class SettingsActivity : ThemedActivity() {
         }
         binding.watchNextSwitch.isChecked = prefs.watchNext
         binding.watchNextSwitch.setOnCheckedChangeListener { _, checked -> prefs.watchNext = checked }
+        binding.homeRowsSwitch.isChecked = prefs.homeRows
+        binding.homeRowsSwitch.setOnCheckedChangeListener { _, checked -> prefs.homeRows = checked; app.xtrmeplayer.data.HomeRows.refreshAsync(this, force = true) }
         binding.askProvider.isChecked = prefs.askProviderAtStart
         binding.askProvider.setOnCheckedChangeListener { _, checked -> prefs.askProviderAtStart = checked }
         showStartIn(prefs)

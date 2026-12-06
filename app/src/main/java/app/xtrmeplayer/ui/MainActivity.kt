@@ -192,6 +192,7 @@ class MainActivity : ThemedActivity() {
     override fun onStop() {
         super.onStop()
         previewJob?.cancel()
+        app.xtrmeplayer.data.HomeRows.refreshAsync(this)
         mini.release() // every open stream counts against the provider's connection limit
     }
 
