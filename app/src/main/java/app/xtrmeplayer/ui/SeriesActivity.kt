@@ -50,8 +50,11 @@ class SeriesActivity : ThemedActivity() {
             binding.status.text = "Loading episodes…"
             try {
                 val loaded = withContext(Dispatchers.IO) {
-                    val cached = db.episodes(seriesId)
-                    if (cached.isNotEmpty()) cached else XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also { db.replaceEpisodes(seriesId, it) }
+                    val stored = db.episodes(seriesId)
+                    val cached = if (stored.isNotEmpty()) app.xtrmeplayer.data.EpisodeCache.merge(this@SeriesActivity, seriesId, stored) else null
+                    cached ?: XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also {
+                        db.replaceEpisodes(seriesId, it); app.xtrmeplayer.data.EpisodeCache.save(this@SeriesActivity, seriesId, it)
+                    }
                 }
                 episodes.clear(); episodes.addAll(loaded)
                 // One season: straight to its episodes. Several: the seasons first, like the series' own page.
@@ -141,7 +144,9 @@ class SeriesActivity : ThemedActivity() {
             if (row is Row.Season) {
                 val watchedCount = episodes.count { it.season == row.number && watch[it.id]?.watched == true }
                 holder.binding.title.text = "Season ${row.number}"
-                holder.binding.description.text = "${row.count} episodes" + if (watchedCount > 0) "  \u00B7  $watchedCount watched" else ""
+                val years = episodes.filter { it.season == row.number }.mapNotNull { Regex("(19|20)\\d\\d").find(it.airDate)?.value }.distinct().sorted()
+                holder.binding.description.text = "${row.count} episodes" + (if (years.isNotEmpty()) "  \u00B7  " + (if (years.size > 1) "${years.first()}\u2013${years.last()}" else years.first()) else "") +
+                    if (watchedCount > 0) "  \u00B7  $watchedCount watched" else ""
                 // The season's first episode as its picture.
                 holder.binding.image.load(episodes.firstOrNull { it.season == row.number }?.image) { placeholder(app.xtrmeplayer.R.drawable.poster_placeholder); error(app.xtrmeplayer.R.drawable.poster_placeholder) }
                 holder.itemView.setOnClickListener { openSeason = row.number; showRows() }
@@ -156,11 +161,24 @@ class SeriesActivity : ThemedActivity() {
                 else -> ""
             }
             holder.binding.title.text = mark + "S${episode.season} E${episode.number}  ${episode.title}"
-            holder.binding.description.text = episode.plot.ifBlank { "Play episode" }
+            val meta = listOfNotNull(
+                airedText(episode.airDate)?.let { "aired $it" }, episode.duration.takeIf { it.isNotBlank() },
+                episode.rating.takeIf { it.isNotBlank() }?.let { "\u2605 $it" },
+            ).joinToString("  \u00B7  ")
+            holder.binding.description.text = listOf(meta, episode.plot).filter { it.isNotBlank() }.joinToString("\n").ifBlank { "Play episode" }
             holder.binding.image.load(episode.image) { placeholder(app.xtrmeplayer.R.drawable.poster_placeholder); error(app.xtrmeplayer.R.drawable.poster_placeholder) }
             holder.itemView.setOnClickListener { play(episode) }
             holder.itemView.onOptions { episodeOptions(episode) }
         }
+    }
+
+    /** "14 Mar 2024" from a yyyy-MM-dd date; whatever the provider sent when it is in another form; null when empty. */
+    private fun airedText(raw: String): String? {
+        if (raw.isBlank()) return null
+        return try {
+            val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(raw.take(10))
+            java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(date!!)
+        } catch (_: Exception) { raw }
     }
 
     companion object {

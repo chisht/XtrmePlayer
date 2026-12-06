@@ -40,6 +40,7 @@ object DetailsCache {
     fun prune(context: Context) {
         val cutoff = System.currentTimeMillis() - 30L * 24 * 3_600_000
         try { File(context.cacheDir, "details").listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() } } catch (_: Exception) {}
+        EpisodeCache.prune(context)
     }
 
     fun load(context: Context, kind: String, id: String): MediaDetails? =
@@ -47,5 +48,44 @@ object DetailsCache {
 
     fun save(context: Context, kind: String, id: String, details: MediaDetails) {
         try { file(context, kind, id).writeText(details.toJson()) } catch (_: Exception) {}
+    }
+}
+
+/**
+ * The bulky part of a series' episodes (plot, picture, duration, rating), gzip-compressed in one cache file per series. It is
+ * read only when that series is opened and dropped after 30 days unused; the database keeps just ids, numbers, titles and dates.
+ */
+object EpisodeCache {
+    private fun file(context: Context, seriesId: String): File {
+        val dir = File(context.cacheDir, "episodes").apply { mkdirs() }
+        return File(dir, "${ProviderState.activeId(context)}_${seriesId.filter { it.isLetterOrDigit() }}.json.gz")
+    }
+
+    fun save(context: Context, seriesId: String, episodes: List<Episode>) {
+        try {
+            val root = JSONObject()
+            episodes.forEach { e ->
+                root.put(e.id, JSONObject().put("p", e.plot).put("i", e.image).put("d", e.duration).put("r", e.rating))
+            }
+            java.util.zip.GZIPOutputStream(file(context, seriesId).outputStream()).use { it.write(root.toString().toByteArray()) }
+        } catch (_: Exception) {}
+    }
+
+    /** The episodes with their cached details filled in, or null when there is no cache (so the list must be fetched again). */
+    fun merge(context: Context, seriesId: String, episodes: List<Episode>): List<Episode>? = try {
+        val f = file(context, seriesId)
+        if (!f.exists()) null else {
+            val root = JSONObject(java.util.zip.GZIPInputStream(f.inputStream()).use { String(it.readBytes()) })
+            f.setLastModified(System.currentTimeMillis())
+            episodes.map { e ->
+                val o = root.optJSONObject(e.id)
+                if (o == null) e else e.copy(plot = o.optString("p"), image = o.optString("i"), duration = o.optString("d"), rating = o.optString("r"))
+            }
+        }
+    } catch (_: Exception) { null }
+
+    fun prune(context: Context) {
+        val cutoff = System.currentTimeMillis() - 30L * 24 * 3_600_000
+        try { File(context.cacheDir, "episodes").listFiles()?.forEach { if (it.lastModified() < cutoff) it.delete() } } catch (_: Exception) {}
     }
 }
