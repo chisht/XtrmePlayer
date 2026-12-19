@@ -151,7 +151,15 @@ class PlayerActivity : ThemedActivity() {
                 withContext(Dispatchers.IO) { db.mediaItem("movies", id) }?.let { watchKey = "movie:${it.id}"; title = it.name; client.movieUrl(it.id, it.extension) }
             }
             watchTitle = title
-            if (app.xtrmeplayer.data.TraktStore(this).load().linked) {
+            // Adult titles are never reported to Trakt, whatever the hide-adult setting says.
+            val adultTitle = withContext(Dispatchers.IO) {
+                when {
+                    intent.hasExtra(EXTRA_MOVIE) -> db.mediaItem("movies", intent.getStringExtra(EXTRA_MOVIE).orEmpty())?.adult == true
+                    watchSeries.isNotBlank() -> db.mediaItem("series", watchSeries)?.adult == true
+                    else -> false
+                }
+            }
+            if (!adultTitle && app.xtrmeplayer.data.TraktStore(this).load().linked) {
                 val show = intent.getStringExtra(EXTRA_SHOW).orEmpty()
                 traktRef = when {
                     show.isNotBlank() -> app.xtrmeplayer.data.MediaRef(false, app.xtrmeplayer.data.TraktTitle.clean(show).first,
