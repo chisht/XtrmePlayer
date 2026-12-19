@@ -163,10 +163,19 @@ class MediaAdapter(
 
     /** True: one wide row per title with its rating and plot; false: the poster grid. */
     var listMode = false
+    /** Poster size in the grid: 1.0 small, bigger values for the big and bigger layouts (fewer columns, taller cards). */
+    var posterScale = 1.0f
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val inflater = LayoutInflater.from(parent.context)
-        return Holder(RowMediaBinding.bind(inflater.inflate(if (listMode) R.layout.row_media_list else R.layout.row_media, parent, false)))
+        val view = inflater.inflate(if (listMode) R.layout.row_media_list else R.layout.row_media, parent, false)
+        if (!listMode && posterScale != 1.0f) {
+            val density = parent.resources.displayMetrics.density
+            view.layoutParams = view.layoutParams.apply { height = (226 * posterScale * density).toInt() }
+            view.findViewById<android.view.View>(R.id.image).let { image -> image.layoutParams = image.layoutParams.apply { height = (160 * posterScale * density).toInt() } }
+            view.findViewById<android.widget.TextView>(R.id.title).textSize = 12f * minOf(posterScale, 1.4f)
+        }
+        return Holder(RowMediaBinding.bind(view))
     }
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)

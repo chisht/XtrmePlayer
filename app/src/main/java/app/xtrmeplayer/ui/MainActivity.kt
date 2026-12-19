@@ -358,10 +358,14 @@ class MainActivity : ThemedActivity() {
                              else emptyMap<String, app.xtrmeplayer.data.WatchState>())
                 }
                 showViewButton(true)
-                val list = prefs.mediaLayout(mode) == "list"
-                if (binding.items.adapter !== mediaAdapter || mediaAdapter.listMode != list) {
+                val layout = prefs.mediaLayout(mode)
+                val list = layout == "list"
+                val columns = when (layout) { "big" -> 4; "bigger" -> 3; else -> 6 }
+                val scale = when (layout) { "big" -> 1.45f; "bigger" -> 1.8f; else -> 1.0f }
+                if (binding.items.adapter !== mediaAdapter || mediaAdapter.listMode != list || mediaAdapter.posterScale != scale) {
                     mediaAdapter.listMode = list
-                    binding.items.layoutManager = if (list) LinearLayoutManager(this@MainActivity) else GridLayoutManager(this@MainActivity, 6)
+                    mediaAdapter.posterScale = scale
+                    binding.items.layoutManager = if (list) LinearLayoutManager(this@MainActivity) else GridLayoutManager(this@MainActivity, columns)
                     binding.items.adapter = mediaAdapter
                 }
                 mediaAdapter.submitList(sortMedia(media, watched)) {
@@ -372,6 +376,8 @@ class MainActivity : ThemedActivity() {
             }
         }
     }
+
+    private val layoutNames = listOf("posters" to "small posters", "big" to "big posters", "bigger" to "bigger posters", "list" to "list with rating and plot")
 
     private val sortNames = listOf("provider" to "Provider order", "az" to "A to Z", "za" to "Z to A", "rating" to "Highest rated",
         "unwatched" to "Unwatched first", "recent" to "Recently watched")
@@ -400,16 +406,33 @@ class MainActivity : ThemedActivity() {
         }
         if (!show) return
         val sort = sortOptions().firstOrNull { it.first == prefs.mediaSort(mode) } ?: sortNames[0]
-        button.text = "View: " + (if (prefs.mediaLayout(mode) == "list") "List" else "Posters") + "  \u00B7  " + sort.second
+        val layoutName = layoutNames.firstOrNull { it.first == prefs.mediaLayout(mode) }?.second ?: layoutNames[0].second
+        button.text = "View: $layoutName  \u00B7  ${sort.second}"
         button.scaleOnFocus(1.05f)
         button.setOnClickListener {
             val layout = prefs.mediaLayout(mode)
             val current = prefs.mediaSort(mode)
             val options = mutableListOf<Option>()
-            options += Option((if (layout == "posters") "\u2713 " else "") + "Show as posters") { prefs.setMediaLayout(mode, "posters"); loadData() }
-            options += Option((if (layout == "list") "\u2713 " else "") + "Show as a list with rating and plot") { prefs.setMediaLayout(mode, "list"); loadData() }
+            layoutNames.forEach { (key, name) ->
+                options += Option((if (key == layout) "\u2713 " else "") + "Show as $name") { prefs.setMediaLayout(mode, key); loadData() }
+            }
             sortOptions().forEach { (key, name) ->
                 options += Option((if (key == current) "\u2713 " else "") + "Sort: $name") { prefs.setMediaSort(mode, key); loadData() }
+            }
+            val what = if (mode == "movies") "movies" else "series"
+            options += Option("Erase all watch history of $what\u2026") {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Erase all watch history of $what?")
+                    .setMessage("Progress, watched marks and Continue watching for every title are removed from this device, and from the Google TV home screen. Trakt is not changed.")
+                    .setPositiveButton("Erase") { _, _ ->
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) { app.xtrmeplayer.data.WatchNext.forget(this@MainActivity, db.clearAllWatch(mode)) }
+                            Toast.makeText(this@MainActivity, "Watch history erased", Toast.LENGTH_SHORT).show()
+                            if (categoryId == "continue") categoryId = "*"
+                            loadData()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null).show()
             }
             showOptions(this, "View", options)
         }

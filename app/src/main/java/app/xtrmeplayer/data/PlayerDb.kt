@@ -365,6 +365,14 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         keys
     }
 
+    /** Forgets all watch history of movies ("movies") or of series episodes; returns the watch keys that were removed. */
+    fun clearAllWatch(kind: String): List<String> = synchronized(writeLock) {
+        val like = if (kind == "movies") "movie:%" else "episode:%"
+        val keys = writableDatabase.rawQuery("SELECT key FROM watch WHERE key LIKE ?", arrayOf(like)).use { c -> c.map { it.string(0) } }
+        writableDatabase.execSQL("DELETE FROM watch WHERE key LIKE ?", arrayOf(like))
+        keys
+    }
+
     /** The series an episode belongs to, from the stored episode list ("" when unknown). */
     fun seriesOfEpisode(episodeId: String): String =
         readableDatabase.rawQuery("SELECT series_id FROM episodes WHERE id=? LIMIT 1", arrayOf(episodeId)).use { if (it.moveToFirst()) it.string(0) else "" }
