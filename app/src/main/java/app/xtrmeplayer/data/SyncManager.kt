@@ -115,6 +115,7 @@ class SyncManager(context: Context) {
                     (if (earliest > 0) java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(earliest)) else "none"))
                 db.tidy()
                 DetailsCache.prune(appContext)
+                WatchNext.purgeAdult(appContext)
                 "$programmes programmes, $matched of ${channels.size} channels matched"
             }
         // Seen on a real provider: the big guide file died part-way with "stream was reset: PROTOCOL_ERROR" (HTTP/2).

@@ -43,9 +43,11 @@ object WatchNext {
             val provider = ProviderState.activeId(context)
             val db = PlayerDb.get(context)
             val finished = WatchProgress.finished(position, duration)
+            val hideAdult = AppPrefs(context).hideAdult
             if (key.startsWith("movie:")) {
                 val id = key.removePrefix("movie:")
                 remove(context, "$provider:movie:$id")
+                if (hideAdult && db.mediaItem("movies", id)?.adult == true) return
                 // A film that is nearly done (or barely started) is not worth a place in the row.
                 if (finished || position < 60_000) return
                 publish(context, "$provider:movie:$id", TvContractCompat.WatchNextPrograms.TYPE_MOVIE, WATCH_NEXT_CONTINUE, title,
@@ -54,6 +56,7 @@ object WatchNext {
                 val id = key.removePrefix("episode:")
                 val series = db.mediaItem("series", seriesId)
                 val show = series?.name.orEmpty()
+                if (hideAdult && series?.adult == true) { remove(context, "$provider:episode:$id"); return }
                 val episodes = db.episodes(seriesId)
                 val index = episodes.indexOfFirst { it.id == id }
                 remove(context, "$provider:episode:$id")
@@ -73,6 +76,38 @@ object WatchNext {
             // Say why in the problem report (Settings): a refused write is otherwise invisible.
             CrashLog.note(context, "Continue Watching could not be updated", e)
         }
+    }
+
+    /** Takes the entries for these watch keys ("movie:ID", "episode:ID") off the home screen, after they were cleared from the history. */
+    fun forget(context: Context, keys: List<String>) {
+        try {
+            val provider = ProviderState.activeId(context)
+            keys.forEach { remove(context, "$provider:${it}") }
+        } catch (e: Exception) { CrashLog.note(context, "Continue Watching could not be updated", e) }
+    }
+
+    /** Removes entries for adult titles (when adult content is hidden): they must not appear on the home screen. */
+    fun purgeAdult(context: Context) {
+        try {
+            if (!AppPrefs(context).hideAdult) return
+            val provider = ProviderState.activeId(context)
+            val db = PlayerDb.get(context)
+            val uri = TvContractCompat.WatchNextPrograms.CONTENT_URI
+            val doomed = mutableListOf<Long>()
+            context.contentResolver.query(uri, arrayOf(android.provider.BaseColumns._ID, TvContractCompat.WatchNextPrograms.COLUMN_INTERNAL_PROVIDER_ID), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val parts = (c.getString(1) ?: continue).split(":")
+                    if (parts.size != 3 || parts[0] != provider) continue
+                    val adult = when (parts[1]) {
+                        "movie" -> db.mediaItem("movies", parts[2])?.adult == true
+                        "episode" -> db.seriesOfEpisode(parts[2]).takeIf { it.isNotBlank() }?.let { db.mediaItem("series", it)?.adult } == true
+                        else -> false
+                    }
+                    if (adult) doomed += c.getLong(0)
+                }
+            }
+            doomed.forEach { context.contentResolver.delete(android.content.ContentUris.withAppendedId(uri, it), null, null) }
+        } catch (e: Exception) { CrashLog.note(context, "Continue Watching could not be updated", e) }
     }
 
     /** Adds a sample entry and says what happened, for the Settings test button. */
