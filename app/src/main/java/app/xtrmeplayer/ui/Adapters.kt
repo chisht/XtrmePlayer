@@ -161,11 +161,18 @@ class MediaAdapter(
         currentList.forEachIndexed { index, item -> if (old[item.id] != new[item.id]) notifyItemChanged(index) }
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
-        Holder(RowMediaBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+    /** True: one wide row per title with its rating and plot; false: the poster grid. */
+    var listMode = false
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val inflater = LayoutInflater.from(parent.context)
+        return Holder(RowMediaBinding.bind(inflater.inflate(if (listMode) R.layout.row_media_list else R.layout.row_media, parent, false)))
+    }
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val item = getItem(position)
-        holder.itemView.scaleOnFocus(1.06f) { _, focused -> if (focused) holder.bindingAdapterPosition.takeIf { it >= 0 }?.let { onFocused?.invoke(it) } }
+        holder.itemView.findViewById<android.widget.TextView>(R.id.info)?.text =
+            listOf(item.rating.takeIf { it.isNotBlank() && it != "0" }?.let { "\u2605 $it" }, item.plot.takeIf { it.isNotBlank() }).filterNotNull().joinToString("\n")
+        holder.itemView.scaleOnFocus(if (listMode) 1.02f else 1.06f) { _, focused -> if (focused) holder.bindingAdapterPosition.takeIf { it >= 0 }?.let { onFocused?.invoke(it) } }
         holder.itemView.onOptions { onOptions(item) }
         holder.binding.title.text = watchMark(watch[item.id]) + item.name
         holder.binding.image.load(item.image) { placeholder(R.drawable.poster_placeholder); error(R.drawable.poster_placeholder); crossfade(true) }

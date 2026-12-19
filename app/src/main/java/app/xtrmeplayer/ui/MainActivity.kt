@@ -331,6 +331,7 @@ class MainActivity : ThemedActivity() {
                 setLivePanel(true)
                 // Set the layout manager and adapter only when the list changes kind. Setting them again on every reload
                 // (an update finishing, coming back to the screen) rebuilt the list: scrolling reset and the cursor was lost.
+                showViewButton(false)
                 if (binding.items.adapter !== channelAdapter) {
                     binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                     binding.items.adapter = channelAdapter
@@ -356,16 +357,61 @@ class MainActivity : ThemedActivity() {
                     list to (if (mode == "movies") app.xtrmeplayer.data.overlayMovies(list, db.watchMap("movie"), app.xtrmeplayer.data.TraktCache(this@MainActivity).load())
                              else emptyMap<String, app.xtrmeplayer.data.WatchState>())
                 }
-                if (binding.items.adapter !== mediaAdapter) {
-                    binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
+                showViewButton(true)
+                val list = prefs.mediaLayout(mode) == "list"
+                if (binding.items.adapter !== mediaAdapter || mediaAdapter.listMode != list) {
+                    mediaAdapter.listMode = list
+                    binding.items.layoutManager = if (list) LinearLayoutManager(this@MainActivity) else GridLayoutManager(this@MainActivity, 6)
                     binding.items.adapter = mediaAdapter
                 }
-                mediaAdapter.submitList(media) {
+                mediaAdapter.submitList(sortMedia(media, watched)) {
                     if (focusItemsWhenLoaded) { focusItemsWhenLoaded = false; restoreItemFocus() }
                 }
                 mediaAdapter.setWatch(watched)
                 updateEmptyState(media.isEmpty())
             }
+        }
+    }
+
+    private val sortNames = listOf("provider" to "Provider order", "az" to "A to Z", "za" to "Z to A", "rating" to "Highest rated",
+        "unwatched" to "Unwatched first", "recent" to "Recently watched")
+
+    private fun sortOptions() = if (mode == "movies") sortNames else sortNames.filter { it.first !in setOf("unwatched", "recent") }
+
+    private fun sortMedia(list: List<MediaItem>, watched: Map<String, app.xtrmeplayer.data.WatchState>): List<MediaItem> {
+        if (categoryId == "continue") return list // newest first, as it was watched
+        return when (prefs.mediaSort(mode)) {
+            "az" -> list.sortedBy { it.name.lowercase() }
+            "za" -> list.sortedByDescending { it.name.lowercase() }
+            "rating" -> list.sortedByDescending { it.rating.toDoubleOrNull() ?: -1.0 }
+            "unwatched" -> list.sortedBy { watched[it.id]?.watched == true }
+            "recent" -> list.sortedByDescending { watched[it.id]?.updated ?: 0L }
+            else -> list
+        }
+    }
+
+    /** The View button above the movie and series list: how it is laid out and sorted, both remembered. */
+    private fun showViewButton(show: Boolean) {
+        val button = binding.viewButton
+        button.visibility = if (show) View.VISIBLE else View.GONE
+        (binding.items.layoutParams as android.widget.FrameLayout.LayoutParams).let {
+            it.topMargin = if (show) (44 * resources.displayMetrics.density).toInt() else 0
+            binding.items.layoutParams = it
+        }
+        if (!show) return
+        val sort = sortOptions().firstOrNull { it.first == prefs.mediaSort(mode) } ?: sortNames[0]
+        button.text = "View: " + (if (prefs.mediaLayout(mode) == "list") "List" else "Posters") + "  \u00B7  " + sort.second
+        button.scaleOnFocus(1.05f)
+        button.setOnClickListener {
+            val layout = prefs.mediaLayout(mode)
+            val current = prefs.mediaSort(mode)
+            val options = mutableListOf<Option>()
+            options += Option((if (layout == "posters") "\u2713 " else "") + "Show as posters") { prefs.setMediaLayout(mode, "posters"); loadData() }
+            options += Option((if (layout == "list") "\u2713 " else "") + "Show as a list with rating and plot") { prefs.setMediaLayout(mode, "list"); loadData() }
+            sortOptions().forEach { (key, name) ->
+                options += Option((if (key == current) "\u2713 " else "") + "Sort: $name") { prefs.setMediaSort(mode, key); loadData() }
+            }
+            showOptions(this, "View", options)
         }
     }
 
