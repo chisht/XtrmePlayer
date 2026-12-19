@@ -278,7 +278,7 @@ class MainActivity : ThemedActivity() {
             val (loadedCategories, lastSync) = withContext(Dispatchers.IO) {
                 db.categories(if (mode == "movies") "vod" else mode, prefs.hideAdult) to db.lastSync()
             }
-            val hasContinue = mode != "live" && withContext(Dispatchers.IO) { db.continueIds(mode).isNotEmpty() }
+            val hasContinue = mode != "live" && withContext(Dispatchers.IO) { db.continueIds(mode, hideAdult = prefs.hideAdult).isNotEmpty() }
             categories = buildList {
                 if (mode == "live") {
                     add(Category("*", getString(R.string.all_channels), -2))
@@ -351,7 +351,7 @@ class MainActivity : ThemedActivity() {
             } else {
                 setLivePanel(false)
                 val (media, watched) = withContext(Dispatchers.IO) {
-                    val list = if (categoryId == "continue") db.continueIds(mode).mapNotNull { db.mediaItem(mode, it) }
+                    val list = if (categoryId == "continue") db.continueIds(mode, hideAdult = prefs.hideAdult).mapNotNull { db.mediaItem(mode, it) }
                     else db.media(mode, categoryId, prefs.hideAdult)
                     list to (if (mode == "movies") app.xtrmeplayer.data.overlayMovies(list, db.watchMap("movie"), app.xtrmeplayer.data.TraktCache(this@MainActivity).load())
                              else emptyMap<String, app.xtrmeplayer.data.WatchState>())
@@ -805,6 +805,18 @@ class MainActivity : ThemedActivity() {
                     val map = withContext(Dispatchers.IO) { db.setWatched(key, item.name, !watched); db.watchMap("movie") }
                     mediaAdapter.setWatch(map)
                 }
+            }
+        }
+        // Take it out of Continue watching, the watched marks and the Google TV home screen.
+        val state = mediaAdapter.watch[item.id]
+        if (mode == "series" || state != null) options += Option(if (mode == "series") "Clear watch history of this series" else "Remove from watch history") {
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    val keys = if (mode == "series") db.clearSeriesWatch(item.id) else listOf("movie:${item.id}").also { db.setWatched(it[0], item.name, false) }
+                    app.xtrmeplayer.data.WatchNext.forget(this@MainActivity, keys)
+                }
+                Toast.makeText(this@MainActivity, "Removed from the watch history", Toast.LENGTH_SHORT).show()
+                loadData()
             }
         }
         options += Option("Other versions") { startActivity(SearchActivity.intent(this, ChannelName.base(item.name))) }

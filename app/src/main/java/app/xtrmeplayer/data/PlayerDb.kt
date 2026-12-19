@@ -343,15 +343,31 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         "SELECT key,title,position_ms,duration_ms,watched,updated,series_id FROM watch WHERE key LIKE ?", arrayOf("$kind:%"),
     ).use { c -> c.map { it.watchState() }.associateBy { it.key.substringAfter(':') } }
 
-    /** Ids to show under "Continue watching", newest first: movie ids, or series ids for episodes in progress. */
-    fun continueIds(kind: String, limit: Int = 60): List<String> {
+    /** Ids to show under "Continue watching", newest first: movie ids, or series ids for episodes in progress. Adult titles are left out with [hideAdult]. */
+    fun continueIds(kind: String, limit: Int = 60, hideAdult: Boolean = false): List<String> {
         val movies = kind == "movies"
         val rows = readableDatabase.rawQuery(
             "SELECT key,series_id FROM watch WHERE watched=0 AND position_ms>=30000 AND key LIKE ? ORDER BY updated DESC LIMIT ?",
             arrayOf(if (movies) "movie:%" else "episode:%", (limit * 4).toString()),
         ).use { c -> c.map { it.string(0) to it.string(1) } }
-        return rows.map { (key, series) -> if (movies) key.substringAfter(':') else series }.filter { it.isNotBlank() }.distinct().take(limit)
+        val ids = rows.map { (key, series) -> if (movies) key.substringAfter(':') else series }.filter { it.isNotBlank() }.distinct()
+        val adult = if (hideAdult) adultIds(if (movies) "movies" else "series") else emptySet()
+        return ids.filterNot { it in adult }.take(limit)
     }
+
+    private fun adultIds(table: String): Set<String> =
+        readableDatabase.rawQuery("SELECT id FROM $table WHERE adult=1", null).use { c -> c.map { it.string(0) }.toSet() }
+
+    /** Forgets everything watched of one series; returns the watch keys that were removed. */
+    fun clearSeriesWatch(seriesId: String): List<String> = synchronized(writeLock) {
+        val keys = writableDatabase.rawQuery("SELECT key FROM watch WHERE series_id=?", arrayOf(seriesId)).use { c -> c.map { it.string(0) } }
+        writableDatabase.execSQL("DELETE FROM watch WHERE series_id=?", arrayOf(seriesId))
+        keys
+    }
+
+    /** The series an episode belongs to, from the stored episode list ("" when unknown). */
+    fun seriesOfEpisode(episodeId: String): String =
+        readableDatabase.rawQuery("SELECT series_id FROM episodes WHERE id=? LIMIT 1", arrayOf(episodeId)).use { if (it.moveToFirst()) it.string(0) else "" }
 
     /** Replaces the links of a playlist provider (empty for a provider that builds its links from stream ids). */
     fun replaceStreamUrls(urls: Map<String, String>) = synchronized(writeLock) {

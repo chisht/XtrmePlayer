@@ -93,7 +93,10 @@ class SettingsActivity : ThemedActivity() {
         }
         val prefs = AppPrefs(this)
         binding.hideAdult.isChecked = prefs.hideAdult
-        binding.hideAdult.setOnCheckedChangeListener { _, checked -> prefs.hideAdult = checked }
+        binding.hideAdult.setOnCheckedChangeListener { _, checked ->
+            prefs.hideAdult = checked
+            if (checked) Thread { app.xtrmeplayer.data.WatchNext.purgeAdult(applicationContext) }.start()
+        }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
         binding.smoothSwitch.isChecked = prefs.smoothTransition
