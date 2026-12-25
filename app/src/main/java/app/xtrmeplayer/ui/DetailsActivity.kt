@@ -60,12 +60,27 @@ class DetailsActivity : ThemedActivity() {
         }
         lifecycleScope.launch {
             val cached = withContext(Dispatchers.IO) { DetailsCache.load(this@DetailsActivity, kind, id) }
+            var known = cached ?: MediaDetails(plot = item?.plot.orEmpty(), rating = item?.rating.orEmpty(), poster = item?.image.orEmpty())
+            var keep = cached != null
+            val playlist = withContext(Dispatchers.IO) { CredentialStore(this@DetailsActivity).load().isPlaylist }
             if (cached != null) show(cached)
-            else if (!withContext(Dispatchers.IO) { CredentialStore(this@DetailsActivity).load().isPlaylist }) try { // a playlist has no details to ask for
+            else if (playlist) keep = true // a playlist has no details to ask for
+            else try {
                 val fetched = withContext(Dispatchers.IO) { XtreamClient(CredentialStore(this@DetailsActivity).load()).details(kind, id) }
                 if (fetched != MediaDetails()) DetailsCache.save(this@DetailsActivity, kind, id, fetched) // an empty answer is asked for again next time
+                keep = true
+                known = fetched
                 show(fetched)
             } catch (_: Exception) { /* the page still works without them */ }
+            // The user's own TMDB key fills in what is still missing. Adult titles are never sent anywhere.
+            val key = app.xtrmeplayer.data.AppPrefs(this@DetailsActivity).tmdbKey
+            val gaps = known.plot.isBlank() || known.cast.isBlank() || known.backdrop.isBlank() || known.trailer.isBlank() || known.poster.isBlank()
+            if (key.isNotBlank() && item?.adult == false && gaps && !known.completed) try {
+                val full = withContext(Dispatchers.IO) { app.xtrmeplayer.data.Tmdb(key, XtreamClient.defaultHttp()).complete(name, isMovie, known) }
+                if (full != null) show(full)
+                if (keep) DetailsCache.save(this@DetailsActivity, kind, id, (full ?: known).copy(completed = true)) // asked once, found or not
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { app.xtrmeplayer.data.CrashLog.note(this@DetailsActivity, "TMDB lookup failed", e) }
         }
         binding.playButton.requestFocus()
     }

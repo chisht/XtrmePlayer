@@ -29,7 +29,21 @@ import app.xtrmeplayer.net.XtreamClient
 class MiniPlayer(private val context: Context, private val view: PlayerView, private val hint: TextView) {
     private var player: ExoPlayer? = null
     private var retries = 0
-    private val retry = Runnable { player?.let(PlayerFactory::restart) }
+    private var address = ""
+    private val retry: Runnable = Runnable {
+        val exo = player ?: return@Runnable
+        val shown = channel
+        if (shown != null) {
+            val client = client()
+            if (failures == 2) app.xtrmeplayer.net.LiveStreams.tryOther(client, shown.id)
+            val now = app.xtrmeplayer.net.LiveStreams.url(AppPrefs(context), client, shown.id)
+            if (now != address) { address = now; PlayerFactory.load(exo, now, live = true); return@Runnable }
+        }
+        PlayerFactory.restart(exo)
+    }
+    /** Errors in a row (a connection the provider merely closed does not count). */
+    private var failures = 0
+    private fun client() = XtreamClient(CredentialStore(context).load())
 
     /** Between onStart and onStop. A stream opened while the screen is hidden would play on in the background. */
     private var visible = false
@@ -47,7 +61,7 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) { 
-            if (state == Player.STATE_READY) retries = 0
+            if (state == Player.STATE_READY) { retries = 0; failures = 0 }
             // A live channel never ends: the provider closed the connection. Open it again.
             if (state == Player.STATE_ENDED && channel != null && retries < MAX_RETRIES) retryLater()
         }
@@ -58,7 +72,9 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
         }
         override fun onPlayerError(error: PlaybackException) {
             // An archive stream (no channel) that fails should say so, not loop.
+            failures++
             if (channel != null && retries < MAX_RETRIES) retryLater() else {
+                channel?.let { app.xtrmeplayer.net.LiveStreams.forget(client(), it.id) }
                 hint.text = "Can't play this channel (${error.errorCodeName})"
                 hint.visibility = View.VISIBLE
             }
@@ -94,22 +110,19 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
                 hint.visibility = View.VISIBLE
             } else {
                 val exo = player ?: create()
-                exo.setMediaItem(PlayerFactory.liveItem(url))
-                exo.prepare()
-                exo.playWhenReady = true
+                PlayerFactory.load(exo, url, live = false)
                 hint.visibility = View.GONE
             }
         }
     }
 
     private fun open(channel: Channel) {
-        retries = 0
+        retries = 0; failures = 0
         view.removeCallbacks(retry)
+        PlayerActivity.closeSmallWindow() // a picture-in-picture window would be a second stream
         val exo = player ?: create()
-        val url = XtreamClient(CredentialStore(context).load()).liveUrl(channel.id)
-        exo.setMediaItem(PlayerFactory.liveItem(url))
-        exo.prepare()
-        exo.playWhenReady = true
+        address = app.xtrmeplayer.net.LiveStreams.url(AppPrefs(context), client(), channel.id)
+        PlayerFactory.load(exo, address, live = true)
         hint.visibility = View.GONE
     }
 
@@ -143,7 +156,8 @@ class MiniPlayer(private val context: Context, private val view: PlayerView, pri
             val (exo, shown) = back
             starting?.cancel()
             channel = shown
-            retries = 0
+            retries = 0; failures = 0
+            address = app.xtrmeplayer.net.LiveStreams.url(AppPrefs(context), client(), shown.id)
             attach(exo)
             PlayerFactory.revive(exo)
             hint.visibility = View.GONE

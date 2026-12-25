@@ -20,7 +20,7 @@ Status: alpha. It works on real TVs but is still changing quickly.
 - Adult content filter, themes/skins, remappable remote keys
 - Private on-device storage; no analytics or telemetry
 
-Requirements: Android 8.0 (API 26) or newer, a stable network, a hardware video decoder recommended. A touchscreen is not needed.
+Requirements: Android 8.0 (API 26) or newer, a stable network, a hardware video decoder recommended. It is made for a remote control; on a phone or tablet everything also works by touch.
 
 ## Download and install directly from the web
 
@@ -60,7 +60,20 @@ Copy the APK to your Android TV/device using one of these methods:
 If Android blocks installation, open **Settings → Apps → Special app access → Install unknown apps** (the wording varies by manufacturer), select your file manager/browser/ADB installer, and allow installation temporarily.
 Then open **XtrmePlayer** from the TV launcher or app list.
 
-**Do not factory-reset or disable your normal security protections.** Turn off unknown-app installation and network ADB again when you have finished. This debug build uses Android's development signing key; it is for testing, not a Play Store release.
+### Updating
+**Settings → Updates → Check for a new version of the app** compares with the published build and installs it over the old one. The app only checks when you press it.
+
+**Do not factory-reset or disable your normal security protections.** Turn off unknown-app installation and network ADB again when you have finished. Unless the project's owner has set up a private key (below), the published build is signed with the public development key in this repository.
+
+### Signing with a private key (project owner)
+Anyone can sign an update with the public key, so a private one is safer. Create one, keep a backup of the file and its password, and add these repository secrets (**Settings → Secrets and variables → Actions**): `KEYSTORE_BASE64` (the file, base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` if it differs.
+
+```sh
+keytool -genkeypair -keystore release.keystore -alias xtrme -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.keystore
+```
+
+**Android will not install a build signed with a new key over the old one.** Everybody has to export a backup, uninstall, install again, sign in and restore, once.
 
 ## First start
 
@@ -82,10 +95,18 @@ Catalogue and guide then refresh automatically about every 12 hours. **Settings 
 - Type a channel number with the number keys to jump to it.
 - Live TV starts on the last non-adult channel you watched (a Settings option).
 
+### Touch (phones and tablets)
+- Tap the section name at the top (**☰**) to open the groups. Drag the TV guide in any direction; hold a channel or programme for its options.
+- Full screen, live TV: **tap** shows the channel bar, **swipe up/down** changes channel, **double tap** pauses, **hold** opens the options.
+- Full screen, movies: **tap** shows the controls, **double tap** on the left or right side jumps back or forward, **hold** opens the options.
+- Leaving the app while something plays keeps it in a small window (can be turned off in Settings → Playback).
+
 ### Full-screen player
 - **Up/Down** (or channel keys) change channel; **OK** shows the channel bar with the current and next programme, group name and a *Catch-up* badge when available. **Back** first removes the bar, then leaves full screen.
 - **Hold OK** or the Subtitles key opens the options menu: audio and subtitle tracks (with counts), picture size (Fit / Zoom / Stretch), stream info, favourite, other versions, and **Start this programme from the beginning** where catch-up exists.
 - Picture size only changes anything for video that is not 16:9, or has black bars in the picture.
+- **Pause** works on live TV: the channel keeps downloading while it is paused (up to 1 GB, or a third of the free space, deleted afterwards) and carries on from there. **Back to live** is in the options. This needs MPEG-TS; a channel played as HLS can only be paused as far back as the provider keeps it.
+- A channel that will not play as MPEG-TS is tried as HLS (Settings → Playback → *Live channel format* fixes one).
 - **Info** shows channel and stream information (resolution, codec, bitrate).
 
 ### TV Guide
@@ -96,7 +117,10 @@ Catalogue and guide then refresh automatically about every 12 hours. **Settings 
 Available only for channels your provider archives (shown as a *Catch-up* badge with the days kept). Open a channel's menu → catch-up, or select a past programme in the guide, or choose **Start this programme from the beginning** while watching live.
 
 ### Movies and Series
-Browse categories, open a title for its details page (plot, cast, rating, trailer info when the provider supplies it), then play. Playback resumes where you stopped, and started titles appear under **Continue watching**. Series show seasons and episodes. Hold OK for the options menu.
+Browse categories, open a title for its details page (plot, cast, rating, trailer info when the provider supplies it), then play. Playback resumes where you stopped, and started titles appear under **Continue watching**. Series show seasons and episodes, and the next episode starts by itself when one ends (a Settings option). With your own free TMDB API key (Settings) missing plots, cast, pictures and trailers are filled in. Hold OK for the options menu.
+
+### Parental PIN
+**Settings → Live TV and groups → Parental PIN** asks for a PIN before adult content is switched on, hidden groups are shown, or a backup is restored. It keeps children out of the menus; clearing the app's data in Android removes it along with the logins.
 
 ### Search
 Type with the on-screen keyboard or press the microphone for voice search. Results cover channels, programmes on now, catch-up, movies and series, with the group each channel belongs to. Selecting a channel result previews it live; **Up/Down** walks the results; **OK** goes full screen.

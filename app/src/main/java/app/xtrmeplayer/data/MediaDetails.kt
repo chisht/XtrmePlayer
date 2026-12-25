@@ -16,15 +16,17 @@ data class MediaDetails(
     val trailer: String = "",
     val backdrop: String = "",
     val poster: String = "",
+    /** TMDB has been asked for what the provider left out. */
+    val completed: Boolean = false,
 ) {
     fun toJson(): String = JSONObject().put("plot", plot).put("cast", cast).put("director", director).put("genre", genre)
-        .put("year", year).put("rating", rating).put("runtime", runtime).put("trailer", trailer).put("backdrop", backdrop).put("poster", poster).toString()
+        .put("year", year).put("rating", rating).put("runtime", runtime).put("trailer", trailer).put("backdrop", backdrop).put("poster", poster).put("completed", completed).toString()
 
     companion object {
         fun fromJson(text: String): MediaDetails? = try {
             val o = JSONObject(text)
             MediaDetails(o.optString("plot"), o.optString("cast"), o.optString("director"), o.optString("genre"), o.optString("year"),
-                o.optString("rating"), o.optString("runtime"), o.optString("trailer"), o.optString("backdrop"), o.optString("poster"))
+                o.optString("rating"), o.optString("runtime"), o.optString("trailer"), o.optString("backdrop"), o.optString("poster"), o.optBoolean("completed"))
         } catch (_: Exception) { null }
     }
 }

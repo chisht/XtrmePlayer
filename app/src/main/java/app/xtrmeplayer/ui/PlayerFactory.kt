@@ -6,6 +6,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** One way to build the player, so the full-screen player and the mini player talk to the provider identically. */
@@ -15,8 +16,9 @@ object PlayerFactory {
     fun build(context: Context, userAgent: String, buffer: app.xtrmeplayer.data.BufferMode = app.xtrmeplayer.data.BufferMode.NORMAL, live: Boolean = false): ExoPlayer {
         val http = app.xtrmeplayer.net.XtreamClient.defaultHttp().newBuilder()
             .addInterceptor { chain ->
+                val asked = chain.request().header("User-Agent") // a playlist can ask for its own
                 chain.proceed(chain.request().newBuilder()
-                    .header("User-Agent", userAgent)
+                    .header("User-Agent", asked ?: userAgent)
                     .header("Accept", "*/*")
                     .header("Connection", "close")
                     .build())
@@ -43,6 +45,7 @@ object PlayerFactory {
                     .build(),
             )
         }
+        val request = StreamRequest(http, app.xtrmeplayer.net.PausableLiveSource.directory(context.cacheDir))
         return builder
             // Pause for a call or an assistant, and when headphones are unplugged; never talk over another app.
             .setAudioAttributes(
@@ -53,15 +56,36 @@ object PlayerFactory {
                 /* handleAudioFocus = */ true,
             )
             .setHandleAudioBecomingNoisy(true)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(request))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
             .build()
             .also {
+                requests[it] = request
                 it.videoChangeFrameRateStrategy = if (app.xtrmeplayer.data.AppPrefs(context).matchFrameRate)
                     androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
                 else androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
             }
+    }
+
+    /** How a player fetches what it plays: set anew for every stream by [load]. */
+    private class StreamRequest(private val http: OkHttpClient, private val directory: java.io.File) : androidx.media3.datasource.DataSource.Factory {
+        @Volatile var headers: Map<String, String> = emptyMap()
+        @Volatile var pausable = false
+        override fun createDataSource(): androidx.media3.datasource.DataSource =
+            if (pausable) app.xtrmeplayer.net.PausableLiveSource(http, headers, directory)
+            else OkHttpDataSource.Factory(http).setDefaultRequestProperties(headers).createDataSource()
+    }
+    private val requests = java.util.Collections.synchronizedMap(java.util.WeakHashMap<ExoPlayer, StreamRequest>())
+
+    /** Starts [address], which may carry its own request headers (see StreamAddress). [live] is a live channel, which can be paused. */
+    fun load(exo: ExoPlayer, address: String, live: Boolean, startMs: Long = 0) {
+        val (url, headers) = app.xtrmeplayer.data.StreamAddress.split(address)
+        requests[exo]?.let { it.headers = headers; it.pausable = live && liveMimeType(url) == MimeTypes.VIDEO_MP2T }
+        val item = if (live) liveItem(url) else MediaItem.fromUri(url)
+        if (startMs > 0) exo.setMediaItem(item, startMs) else exo.setMediaItem(item)
+        exo.prepare()
+        exo.playWhenReady = true
     }
 
     /** A live channel or a catch-up programme. Playlist (M3U) channels are often HLS, which is not an MPEG-TS stream. */

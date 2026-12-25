@@ -7,8 +7,11 @@ import android.graphics.RectF
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.AttributeSet
+import android.view.GestureDetector
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.widget.OverScroller
 import androidx.core.content.ContextCompat
 import app.xtrmeplayer.R
 import app.xtrmeplayer.data.Channel
@@ -91,6 +94,8 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
 
     fun setChannels(list: List<Channel>) {
         channels = list
+        dragged = false; rowOffset = 0f
+        scroller.forceFinished(true)
         programmes.clear()
         loading.clear()
         val now = System.currentTimeMillis()
@@ -191,6 +196,8 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
     }
 
     private fun ensureVisible() {
+        if (dragged) return
+        rowOffset = 0f
         val rows = visibleRows()
         if (selRow < firstRow) firstRow = selRow
         if (selRow >= firstRow + rows) firstRow = selRow - rows + 1
@@ -200,9 +207,83 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
         else if (p.start >= end - slotMs / 2) timeStart = (p.start / slotMs) * slotMs - slotMs
     }
 
+    // ------------------------------------------------------------------ touch
+
+    /** Pixels the first row is scrolled up by (a finger does not stop at row edges; keys do). */
+    private var rowOffset = 0f
+    /** The grid was dragged away from the cursor: data arriving must not pull it back. */
+    private var dragged = false
+    private val scroller = OverScroller(context)
+    private var flingX = 0
+    private var flingY = 0
+
+    private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (selectAt(e.x, e.y)) { performClick(); channels.getOrNull(selRow)?.let { listener?.onActivate(it, if (e.x < channelColumn) null else row(selRow).getOrNull(selIndex)) } }
+            return true
+        }
+        override fun onLongPress(e: MotionEvent) { if (selectAt(e.x, e.y)) openOptions() }
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean { pan(dx, dy); return true }
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            // One direction at a time: a slightly slanted flick down the channels should not also run through the day.
+            val across = kotlin.math.abs(vx) > kotlin.math.abs(vy)
+            flingX = 0; flingY = 0
+            scroller.fling(0, 0, if (across) -vx.toInt() else 0, if (across) 0 else -vy.toInt(), Int.MIN_VALUE, Int.MAX_VALUE, Int.MIN_VALUE, Int.MAX_VALUE)
+            postInvalidateOnAnimation()
+            return true
+        }
+    })
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility") // a tap calls performClick in onSingleTapUp
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+        return gestures.onTouchEvent(event) || super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean { super.performClick(); return true }
+
+    override fun computeScroll() {
+        if (!scroller.computeScrollOffset()) return
+        pan((scroller.currX - flingX).toFloat(), (scroller.currY - flingY).toFloat())
+        flingX = scroller.currX; flingY = scroller.currY
+        postInvalidateOnAnimation()
+    }
+
+    private fun pan(dx: Float, dy: Float) {
+        if (channels.isEmpty()) return
+        dragged = true
+        val lastTop = ((channels.size * rowHeight) - (height - axisHeight)).coerceAtLeast(0f)
+        val top = (firstRow * rowHeight + rowOffset + dy).coerceIn(0f, lastTop)
+        firstRow = (top / rowHeight).toInt()
+        rowOffset = top - firstRow * rowHeight
+        // As far back as anything on screen has programmes (catch-up channels reach back days), and to the end of the guide.
+        val earliest = (firstRow..firstRow + visibleRows()).mapNotNull { row(it).firstOrNull()?.start }.minOrNull() ?: windowFrom
+        timeStart = (timeStart + (dx / pxPerMinute * 60_000L).toLong()).coerceIn(minOf(earliest, timeStart, windowFrom), maxOf(windowTo - visibleMs(), timeStart.coerceAtMost(windowTo)))
+        loadVisibleRows()
+        invalidate()
+    }
+
+    /** Puts the cursor on what is under a finger. False on empty space. */
+    private fun selectAt(x: Float, y: Float): Boolean {
+        if (y < axisHeight) return false
+        val touched = firstRow + ((y - axisHeight + rowOffset) / rowHeight).toInt()
+        val channel = channels.getOrNull(touched) ?: return false
+        selRow = touched
+        selTime = if (x < channelColumn) System.currentTimeMillis() else timeStart + ((x - channelColumn) / pxPerMinute * 60_000L).toLong()
+        val list = row(touched)
+        selIndex = if (list.isEmpty()) -1 else indexAt(list, selTime)
+        dragged = true // nothing moves under the finger
+        listener?.onSelectionChanged(channel, list.getOrNull(selIndex))
+        invalidate()
+        return true
+    }
+
     // ------------------------------------------------------------------ keys
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        scroller.forceFinished(true)
+        dragged = false // back to the cursor
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT -> { moveAcross(1); return true }
             KeyEvent.KEYCODE_DPAD_LEFT -> { moveAcross(-1); return true }
@@ -250,6 +331,7 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
     fun selectChannel(channelId: String) {
         val row = channels.indexOfFirst { it.id == channelId }
         if (row < 0) return
+        dragged = false
         selRow = row
         selTime = System.currentTimeMillis()
         ensureVisible()
@@ -293,21 +375,12 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
         val rows = visibleRows()
         loadVisibleRows()
 
-        // time axis
-        label.color = colours.secondary
-        var t = timeStart
-        while (true) {
-            val x = channelColumn + (t - timeStart) / 60_000f * pxPerMinute
-            if (x > gridRight) break
-            if (x >= channelColumn) canvas.drawText(time(t), x + dp(4f), axisHeight - dp(8f), label)
-            t += slotMs
-        }
-
         drewMarquee = false
-        for (i in 0..rows) {
+        for (i in 0..rows + 1) {
             val index = firstRow + i
             val channel = channels.getOrNull(index) ?: break
-            val top = axisHeight + i * rowHeight
+            val top = axisHeight + i * rowHeight - rowOffset
+            if (top > height) break
             val bottom = top + rowHeight - dp(2f)
             val selectedRow = index == selRow
 
@@ -348,6 +421,18 @@ class GuideGridView @JvmOverloads constructor(context: Context, attrs: Attribute
             }
         }
         if (!drewMarquee) stopMarquee()
+
+        // time axis, over the rows: one that is partly scrolled away ends below it
+        fill.color = colours.background
+        canvas.drawRect(0f, 0f, gridRight, axisHeight, fill)
+        label.color = colours.secondary
+        var t = Math.floorDiv(timeStart, slotMs) * slotMs
+        while (true) {
+            val x = channelColumn + (t - timeStart) / 60_000f * pxPerMinute
+            if (x > gridRight) break
+            if (x >= channelColumn) canvas.drawText(time(t), x + dp(4f), axisHeight - dp(8f), label)
+            t += slotMs
+        }
 
         // "now" line
         val nowX = channelColumn + (now - timeStart) / 60_000f * pxPerMinute

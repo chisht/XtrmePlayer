@@ -11,7 +11,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -28,6 +27,7 @@ import app.xtrmeplayer.R
 import app.xtrmeplayer.data.EpgRepository
 import coil.load
 import app.xtrmeplayer.databinding.ActivityPlayerBinding
+import app.xtrmeplayer.net.LiveStreams
 import app.xtrmeplayer.net.XtreamClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +64,23 @@ class PlayerActivity : ThemedActivity() {
     private var traktRef: app.xtrmeplayer.data.MediaRef? = null
     private var traktStarted = false
     private val trakt by lazy { app.xtrmeplayer.data.TraktClient(app.xtrmeplayer.data.TraktStore(this)) }
-    private val retryPlayback = Runnable { player?.let(PlayerFactory::restart) }
+    private val retryPlayback: Runnable = Runnable {
+        val exo = player ?: return@Runnable
+        if (behindSince > 0) return@Runnable // paused by the user: resume() starts it again
+        val channel = channels.getOrNull(position)
+        if (currentLive && channel != null) {
+            if (failures == 2) LiveStreams.tryOther(client, channel.id) // twice in a row: perhaps it only works as HLS
+            val address = LiveStreams.url(AppPrefs(this), client, channel.id)
+            if (address != currentUrl) { play(address, true); return@Runnable }
+        }
+        behindSince = 0; behindMs = 0
+        PlayerFactory.restart(exo)
+    }
+    /** Errors in a row (a connection the provider merely closed does not count). */
+    private var failures = 0
+    /** Live TV was paused: since when (0 = it is not paused now), and how far behind the broadcast it is. */
+    private var behindSince = 0L
+    private var behindMs = 0L
     /** Between onStart and onStop. A list that finishes loading, or a typed channel number, must not start playing after Home. */
     private var started = false
 
@@ -91,6 +107,7 @@ class PlayerActivity : ThemedActivity() {
             onShow = { binding.channelTitle.text = "Channel $it"; showOverlay() },
             onCommit = { n -> tuneByNumber(n) },
             onRecall = { recall() },
+            maxDigits = { NumberEntry.digitsFor(channels) },
         )
     }
     private val hideOverlay: Runnable = Runnable { binding.channelOverlay.visibility = View.GONE; closeOverlayOnBack.isEnabled = false }
@@ -101,11 +118,18 @@ class PlayerActivity : ThemedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        closeSmallWindow() // the one playing in a small window, if any: this screen takes over
+        current = java.lang.ref.WeakReference(this)
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         // The player has nothing to type into. Keep the keyboard service out of this window so it can never
         // sit in front of the arrow keys that change channel.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowInsetsControllerCompat(window, binding.root).apply {
+            systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
         restoredChannel = savedInstanceState?.getString(STATE_CHANNEL)
         // Hold the grow-from-the-mini-window animation until the picture is attached, but never for long.
         onBackPressedDispatcher.addCallback(this, closeOverlayOnBack)
@@ -121,6 +145,8 @@ class PlayerActivity : ThemedActivity() {
 
     /** The channel that was on when Android closed this screen; it can be another one than the screen was opened with. */
     private var restoredChannel: String? = null
+
+    override val fullBleed get() = true
 
     private suspend fun loadSource(restored: Boolean) {
         val channelId = restoredChannel ?: intent.getStringExtra(EXTRA_CHANNEL)
@@ -198,9 +224,9 @@ class PlayerActivity : ThemedActivity() {
         if (session != null) return
         val s = android.media.session.MediaSession(this, "XtrmePlayer")
         s.setCallback(object : android.media.session.MediaSession.Callback() {
-            override fun onPlay() { player?.play(); publishPlaybackState() }
-            override fun onPause() { player?.pause(); publishPlaybackState() }
-            override fun onStop() { player?.pause(); publishPlaybackState() }
+            override fun onPlay() = resume()
+            override fun onPause() = pause()
+            override fun onStop() = pause()
             override fun onSkipToNext() { if (currentLive) playChannel(position + 1) else seek(1) }
             override fun onSkipToPrevious() { if (currentLive) playChannel(position - 1) else seek(-1) }
             override fun onFastForward() { if (!currentLive) seek(1) }
@@ -247,18 +273,20 @@ class PlayerActivity : ThemedActivity() {
                 override fun onRenderedFirstFrame() { frameSeen = true; recoveries = 0 }
                 override fun onIsPlayingChanged(isPlaying: Boolean) = publishPlaybackState()
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_READY) retries = 0
+                    if (state == Player.STATE_READY) { retries = 0; failures = 0 }
                     if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
                     // A live channel never ends: the provider closed the connection, and the picture would stay frozen.
                     if (state == Player.STATE_ENDED && currentLive && retries < MAX_RETRIES) retryLater()
-                    if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
+                    if (state == Player.STATE_ENDED && !currentLive) { saveWatch(); finishTrakt(); onEnded() }
                 }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                     if (traktStarted) scrobble(if (playWhenReady) "start" else "pause")
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     // Live streams drop now and then; try again a few times before bothering the user.
+                    failures++
                     if (currentLive && retries < MAX_RETRIES) retryLater() else {
+                        if (currentLive) channels.getOrNull(position)?.let { LiveStreams.forget(client, it.id) }
                         Toast.makeText(this@PlayerActivity, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -310,10 +338,11 @@ class PlayerActivity : ThemedActivity() {
         position = (index + channels.size) % channels.size
         val channel = channels[position]
         android.util.Log.i("PlayerActivity", "playing channel ${channel.id} (${channel.name}) at $position of ${channels.size}")
-        retries = 0
+        retries = 0; failures = 0
         recoveries = 0
         AppPrefs(this).noteChannel(channel)
-        if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
+        val address = LiveStreams.url(AppPrefs(this), client, channel.id)
+        if (adopted) { currentUrl = address; currentLive = true; behindSince = 0; behindMs = 0 } else play(address, true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
         showGroup(channel)
         val badge = Catchup.badge(channel)
@@ -369,6 +398,7 @@ class PlayerActivity : ThemedActivity() {
             // A movie, an episode or a catch-up programme.
             showOptions(this, watchTitle.ifBlank { "Now playing" }, tracks + listOf(
                 Option("Start from the beginning") { player?.seekTo(0); player?.playWhenReady = true },
+            ) + (if (watchKey?.startsWith("episode:") == true) listOf(Option("Next episode") { goToNextEpisode() }) else emptyList()) + listOf(
                 Option("Show progress and stream info") { binding.playerView.showController() },
             ))
             return
@@ -383,12 +413,144 @@ class PlayerActivity : ThemedActivity() {
                     // Free this screen's stream first: the catch-up opens its own full-screen player.
                     playCatchup(channel, current) { binding.playerView.player = null; player?.release(); player = null; finish() }
                 }) else emptyList()
-            showOptions(this@PlayerActivity, channel.name, tracks + fromStart + listOf(
+            showOptions(this@PlayerActivity, channel.name, tracks + pauseOptions() + fromStart + listOf(
                 Option("Show channel and stream info") { showProgramme(channel); showOverlay() },
                 Option("Add or remove favourite") { toggleFavourite() },
                 Option("Other versions of this channel") { startActivity(SearchActivity.intent(this@PlayerActivity, app.xtrmeplayer.data.ChannelName.base(channel.name))) },
             ))
         }
+    }
+
+    // ------------------------------------------------------------------ pausing live TV
+
+    private fun pause() {
+        val exo = player ?: return
+        if (!exo.playWhenReady) return
+        exo.pause()
+        if (currentLive) {
+            behindSince = android.os.SystemClock.elapsedRealtime()
+            Toast.makeText(this, "Paused. Live TV carries on from here.", Toast.LENGTH_SHORT).show()
+        }
+        publishPlaybackState()
+    }
+
+    private fun resume() {
+        val exo = player ?: return
+        if (behindSince > 0) { behindMs += android.os.SystemClock.elapsedRealtime() - behindSince; behindSince = 0 }
+        // Nothing left to carry on with (the stream failed while it was paused): back to what is on now.
+        if (currentLive && (exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED)) { behindMs = 0; PlayerFactory.restart(exo) } else exo.play()
+        publishPlaybackState()
+    }
+
+    private fun pauseOptions(): List<Option> = buildList {
+        val exo = player ?: return@buildList
+        add(if (exo.playWhenReady) Option("Pause live TV") { pause() } else Option("Carry on watching") { resume() })
+        if (behindMs > 5_000 || behindSince > 0) add(Option("Back to live") { behindSince = 0; behindMs = 0; PlayerFactory.restart(exo) })
+    }
+
+    // ------------------------------------------------------------------ the end of a movie or episode
+
+    private var nextDialog: androidx.appcompat.app.AlertDialog? = null
+
+    /** A film, a replay or the last episode closes the player; after an episode the next one starts, unless it is stopped. */
+    private fun onEnded() {
+        lifecycleScope.launch {
+            val next = if (AppPrefs(this@PlayerActivity).autoplayNext) nextEpisode() else null
+            if (next == null) { finish(); return@launch }
+            var left = 10
+            fun message() = "S${next.season} E${next.number}  ${next.title}\n\nStarts in $left seconds"
+            val dialog = androidx.appcompat.app.AlertDialog.Builder(this@PlayerActivity).setTitle("Next episode").setMessage(message())
+                .setPositiveButton("Play now") { _, _ -> left = 0 }
+                .setNegativeButton("Close") { _, _ -> finish() }
+                .setOnCancelListener { finish() }.show()
+            nextDialog = dialog
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.requestFocus()
+            while (left > 0) {
+                delay(1000)
+                if (isFinishing) return@launch
+                left--
+                if (left > 0) dialog.setMessage(message())
+            }
+            dialog.dismiss(); nextDialog = null
+            playEpisode(next)
+        }
+    }
+
+    private suspend fun nextEpisode(): app.xtrmeplayer.data.Episode? {
+        val id = watchKey?.takeIf { it.startsWith("episode:") }?.substringAfter(':') ?: return null
+        val series = watchSeries.ifBlank { return null }
+        return withContext(Dispatchers.IO) { app.xtrmeplayer.data.WatchProgress.after(db.episodes(series), id) }
+    }
+
+    private fun goToNextEpisode() {
+        lifecycleScope.launch {
+            val next = nextEpisode()
+            if (next == null) Toast.makeText(this@PlayerActivity, "This is the last episode", Toast.LENGTH_SHORT).show() else playEpisode(next)
+        }
+    }
+
+    private suspend fun playEpisode(episode: app.xtrmeplayer.data.Episode) {
+        saveWatch(); finishTrakt()
+        traktRef = null
+        setIntent(episodeIntent(this, client.episodeUrl(episode.id, episode.extension), "S${episode.season} E${episode.number}  ${episode.title}",
+            "episode:${episode.id}", watchSeries, intent.getStringExtra(EXTRA_SHOW).orEmpty(), episode.season, episode.number))
+        loadSource(false)
+    }
+
+    // ------------------------------------------------------------------ touch
+
+    /**
+     * Live TV: tap for the channel bar, swipe up or down for the next or previous channel, hold for the options.
+     * Movies: tap shows the controls (the player's own), tapping twice on the left or right side seeks, holding opens the options.
+     */
+    private val gestures by lazy {
+        android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            private fun onControls(e: android.view.MotionEvent) = !currentLive && binding.playerView.isControllerFullyVisible && e.y > binding.root.height * 0.7f
+            override fun onDown(e: android.view.MotionEvent) = true
+            override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                if (!currentLive) return false
+                if (binding.channelOverlay.visibility == View.VISIBLE) { binding.channelOverlay.removeCallbacks(hideOverlay); hideOverlay.run() }
+                else { channels.getOrNull(position)?.let(::showProgramme); showOverlay() }
+                return true
+            }
+            override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                if (currentLive) { if (player?.playWhenReady == true) pause() else resume(); return true }
+                if (onControls(e)) return false
+                seek(if (e.x > binding.root.width / 2) 1 else -1); return true
+            }
+            override fun onLongPress(e: android.view.MotionEvent) { if (!onControls(e)) openOptions() }
+            override fun onFling(e1: android.view.MotionEvent?, e2: android.view.MotionEvent, vx: Float, vy: Float): Boolean {
+                val travelled = e2.y - (e1?.y ?: return false)
+                if (!currentLive || kotlin.math.abs(vy) < kotlin.math.abs(vx) || kotlin.math.abs(travelled) < binding.root.height * 0.15f) return false
+                // A swipe from the very edge is the system's: it shows the status or navigation bar.
+                if (e1.y < binding.root.height * 0.08f || e1.y > binding.root.height * 0.92f) return false
+                playChannel(position + if (travelled < 0) 1 else -1); return true
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        gestures.onTouchEvent(event)
+        return super.dispatchTouchEvent(event)
+    }
+
+    // ------------------------------------------------------------------ picture in picture
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val exo = player ?: return
+        if (!hasTouch || !AppPrefs(this).pictureInPicture || isFinishing || !exo.playWhenReady || exo.playbackState == Player.STATE_IDLE) return
+        if (!packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        val size = exo.videoSize
+        // Android refuses shapes wider than 2.39:1 or narrower than 1:2.39.
+        val shape = if (size.width > 0 && size.height > 0 && size.width.toFloat() / size.height in 0.42f..2.39f) android.util.Rational(size.width, size.height) else android.util.Rational(16, 9)
+        try { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().setAspectRatio(shape).build()) } catch (_: IllegalStateException) { }
+    }
+
+    override fun onPictureInPictureModeChanged(inSmallWindow: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(inSmallWindow, newConfig)
+        if (inSmallWindow) { binding.channelOverlay.removeCallbacks(hideOverlay); hideOverlay.run(); binding.playerView.hideController(); nextDialog?.dismiss() }
+        if (!currentLive) binding.playerView.useController = !inSmallWindow
     }
 
     /** 0: back to the channel watched before this one. */
@@ -465,11 +627,8 @@ class PlayerActivity : ThemedActivity() {
         binding.playerView.removeCallbacks(retryPlayback) // still for the channel before this one
         binding.playerView.removeCallbacks(checkPicture)
         if (live) binding.playerView.postDelayed(checkPicture, 6_000)
-        val item = if (live) PlayerFactory.liveItem(url) else MediaItem.fromUri(url)
-        val exo = ensurePlayer(vod = !live)
-        if (!live && startPositionMs > 0) exo.setMediaItem(item, startPositionMs) else exo.setMediaItem(item)
-        exo.prepare()
-        exo.playWhenReady = true
+        behindSince = 0; behindMs = 0
+        PlayerFactory.load(ensurePlayer(vod = !live), url, live, if (live) 0 else startPositionMs)
         binding.playerView.removeCallbacks(saveTick)
         if (!live && watchKey != null) binding.playerView.postDelayed(saveTick, 15_000)
     }
@@ -555,15 +714,16 @@ class PlayerActivity : ThemedActivity() {
             val exo = player
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK ->
-                    if (exo != null) { if (exo.isPlaying || exo.playWhenReady) exo.pause() else exo.play(); publishPlaybackState(); return true }
-                KeyEvent.KEYCODE_MEDIA_PLAY -> { exo?.play(); publishPlaybackState(); return true }
-                KeyEvent.KEYCODE_MEDIA_PAUSE -> { exo?.pause(); publishPlaybackState(); return true }
+                    if (exo != null) { if (exo.playWhenReady) pause() else resume(); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY -> { resume(); return true }
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> { pause(); return true }
             }
         }
         if (!currentLive && event.action == KeyEvent.ACTION_DOWN) {
             // While the on-screen controls are up, left/right move between their buttons (subtitles, audio, settings).
             val dpadSeeks = !binding.playerView.isControllerFullyVisible
             when (event.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> if (watchKey?.startsWith("episode:") == true) { goToNextEpisode(); return true }
                 KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> { seek(1); return true }
                 KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> { seek(-1); return true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (dpadSeeks) { seek(1); return true }
@@ -577,8 +737,8 @@ class PlayerActivity : ThemedActivity() {
                 KeyEvent.KEYCODE_DPAD_UP -> { playChannel(position - 1); return true }
                 KeyEvent.KEYCODE_DPAD_DOWN -> { playChannel(position + 1); return true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    // Another app took the sound and live TV was paused: there is no other button to carry on with.
-                    if (player?.playWhenReady == false) player?.let(PlayerFactory::restart)
+                    // Paused, by the user or because another app took the sound: OK carries on.
+                    if (player?.playWhenReady == false) resume()
                     channels.getOrNull(position)?.let { showProgramme(it) }
                     showOverlay()
                 }
@@ -636,7 +796,23 @@ class PlayerActivity : ThemedActivity() {
         player = null
     }
 
+    override fun onDestroy() {
+        nextDialog?.dismiss()
+        if (current?.get() === this) current = null
+        super.onDestroy()
+    }
+
     companion object {
+        private var current: java.lang.ref.WeakReference<PlayerActivity>? = null
+        /** Ends playback in a small window, so another screen can use the provider's connection. */
+        fun closeSmallWindow() {
+            val small = current?.get()?.takeIf { it.isInPictureInPictureMode } ?: return
+            // Release now, not in onStop, which comes after the next screen has opened its stream.
+            small.saveWatch(); small.finishTrakt()
+            small.binding.playerView.player = null
+            small.player?.release(); small.player = null
+            small.finish()
+        }
         private const val MAX_RETRIES = 3
         private const val STATE_CHANNEL = "state_channel"
         /**

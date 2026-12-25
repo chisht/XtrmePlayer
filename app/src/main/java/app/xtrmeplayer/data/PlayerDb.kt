@@ -62,6 +62,9 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         db.execSQL("CREATE INDEX episodes_series ON episodes(series_id,season,number)")
     }
 
+    /** Goes up whenever the channel lists or favourites change, so a screen can tell whether what it shows is still right. */
+    val changes = java.util.concurrent.atomic.AtomicInteger()
+
     /** Replaces the lists. A null list is one that could not be downloaded this time: what is stored stays. */
     fun replaceCatalogue(
         liveCategories: List<Category>, vodCategories: List<Category>?, seriesCategories: List<Category>?,
@@ -97,7 +100,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
             series?.forEach { insertMedia(db, "series", it) }
             putMeta(db, "last_sync", System.currentTimeMillis().toString())
             db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        } finally { db.endTransaction(); changes.incrementAndGet() }
     }
 
     private fun insertCategories(db: SQLiteDatabase, kind: String, items: List<Category>) {
@@ -207,6 +210,7 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
     /** Adds or removes a favourite. Looks and changes on the same connection, under the write lock, so two quick presses cannot race. */
     fun toggleFavourite(id: String): Boolean = synchronized(writeLock) {
         val database = writableDatabase
+        changes.incrementAndGet()
         val favourite = database.rawQuery("SELECT 1 FROM favourites WHERE channel_id=?", arrayOf(id)).use { it.moveToFirst() }
         if (favourite) database.delete("favourites", "channel_id=?", arrayOf(id))
         else database.insert("favourites", null, ContentValues().apply { put("channel_id", id) })
@@ -316,7 +320,8 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         buildList { while (c.moveToNext()) add(c.getString(0)) }
     }
 
-    fun addFavourites(ids: List<String>) {
+    fun addFavourites(ids: List<String>) = synchronized(writeLock) {
+        changes.incrementAndGet()
         val database = writableDatabase
         database.beginTransaction()
         try {

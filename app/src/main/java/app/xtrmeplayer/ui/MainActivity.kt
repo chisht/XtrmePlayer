@@ -82,6 +82,7 @@ class MainActivity : ThemedActivity() {
                 }
             },
             onRecall = ::recallChannel,
+            maxDigits = { NumberEntry.digitsFor(visibleChannels) },
         )
     }
     private val pills by lazy { listOf(binding.tabLive, binding.tabGuide, binding.tabMovies, binding.tabSeries, binding.tabSearch) }
@@ -154,6 +155,11 @@ class MainActivity : ThemedActivity() {
             }
         }
         binding.settings.scaleOnFocus(1.06f)
+        // For a finger: the section name opens and closes the group list, and the small picture goes full screen. A remote never lands on them.
+        binding.sectionLabel.setOnClickListener { if (mode == "live") { if (groupsShown) showChannels() else showGroups() } }
+        binding.miniFrame.setOnClickListener { mini.channel?.takeIf { mini.active }?.let(::onChannelClick) }
+        binding.liveDetail.setOnClickListener { if (!scheduleOpen && shownChannel != null) showScheduleList() }
+        for (v in listOf(binding.sectionLabel, binding.miniFrame, binding.liveDetail)) v.isFocusable = false
         binding.nav.visibility = View.GONE
         binding.settings.visibility = View.GONE
         markTab()
@@ -202,9 +208,17 @@ class MainActivity : ThemedActivity() {
         markTab()
         // Coming back from full screen (or another screen) the lists are reloaded, and the cursor would fall to the
         // first row. Put it back on the row it was on.
+        // Nothing changed meanwhile (the usual return from full screen): keep the list as it is, with its scroll position
+        // and cursor, and only look up what is on now again.
+        if (mode == "live" && loadedState != null && loadedState == listState()) { channelAdapter.refreshProgrammes(); return }
         if (lastItemPos >= 0 && !groupsShown) focusItemsWhenLoaded = true
         loadData()
     }
+
+    /** Everything the channel list on screen depends on. */
+    private fun listState(): List<Any> = listOf(mode, categoryId, db.fileName, db.changes.get(), prefs.hideAdult, prefs.hiddenChannels, prefs.hiddenGroups,
+        prefs.recentChannels.let { if (categoryId == "recent") it else it.isEmpty() })
+    private var loadedState: List<Any>? = null
 
     /** A slow list load is recorded in Settings > Problem report, so a lagging screen can be reported with numbers. */
     private fun noteIfSlow(started: Long) {
@@ -259,7 +273,7 @@ class MainActivity : ThemedActivity() {
         // The top bar says where you are: the section and, in Live TV, the group.
         val section = when (mode) { "movies" -> getString(R.string.movies); "series" -> getString(R.string.series); else -> getString(R.string.live_tv) }
         val where = if (mode == "live" && !name.isNullOrBlank()) "$section  \u00B7  $name" else section
-        binding.sectionLabel.text = providerLabel?.let { "$where  \u00B7  $it" } ?: where
+        binding.sectionLabel.text = (if (hasTouch && mode == "live") "\u2630  " else "") + (providerLabel?.let { "$where  \u00B7  $it" } ?: where)
     }
 
     private fun selectCategory(value: String) {
@@ -321,6 +335,8 @@ class MainActivity : ThemedActivity() {
             binding.emptyState.visibility = View.VISIBLE
         }
         val started = SystemClock.elapsedRealtime()
+        loadedState = null
+        val state = listState()
         itemsJob = lifecycleScope.launch {
             if (mode == "live") {
                 val channels = withContext(Dispatchers.IO) {
@@ -328,6 +344,7 @@ class MainActivity : ThemedActivity() {
                         else db.channels(categoryId, categoryId == "fav", prefs.hideAdult))
                 }
                 visibleChannels = channels
+                loadedState = state.takeIf { channels.isNotEmpty() }
                 setLivePanel(true)
                 // Set the layout manager and adapter only when the list changes kind. Setting them again on every reload
                 // (an update finishing, coming back to the screen) rebuilt the list: scrolling reset and the cursor was lost.
@@ -357,7 +374,7 @@ class MainActivity : ThemedActivity() {
                              else emptyMap<String, app.xtrmeplayer.data.WatchState>())
                 }
                 if (binding.items.adapter !== mediaAdapter) {
-                    binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
+                    binding.items.layoutManager = GridLayoutManager(this@MainActivity, (resources.configuration.screenWidthDp / 140).coerceIn(3, 10)) // 6 on a TV
                     binding.items.adapter = mediaAdapter
                 }
                 mediaAdapter.submitList(media) {
@@ -784,7 +801,7 @@ class MainActivity : ThemedActivity() {
             if (categoryId == group.id) categoryId = "*"
             loadData()
         }
-        options += Option("Manage groups (hide several at once)") { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
+        options += Option("Manage groups (hide several at once)") { requirePin { startActivity(Intent(this, ManageGroupsActivity::class.java)) } }
         showOptions(this, group.name, options)
     }
 

@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Only for "Check for a new version" in Settings; Android still asks before anything is installed. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -23,6 +25,13 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
         <!-- Opened from the Google TV home screen's Continue Watching row. -->
         <activity android:name=".ui.DeepLinkActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true">
             <intent-filter>
@@ -33,20 +42,21 @@
             </intent-filter>
         </activity>
         <activity android:name=".ui.ProvidersActivity" android:exported="false" />
-        <activity android:name=".ui.HubActivity" android:exported="false" android:launchMode="singleTop" />
-        <activity android:name=".ui.SeriesActivity" android:exported="false" />
-        <activity android:name=".ui.DetailsActivity" android:exported="false" />
+        <activity android:name=".ui.HubActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:launchMode="singleTop" />
+        <activity android:name=".ui.SeriesActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".ui.DetailsActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity android:name=".ui.SettingsActivity" android:exported="false" />
         <activity android:name=".ui.ManageGroupsActivity" android:exported="false" />
         <activity android:name=".ui.KeysActivity" android:exported="false" />
-        <activity android:name=".ui.GuideActivity" android:exported="false" />
-        <activity android:name=".ui.SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.GuideActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
+        <activity android:name=".ui.SearchActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".ui.PlayerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
-            android:screenOrientation="landscape"
+            android:screenOrientation="sensorLandscape"
+            android:supportsPictureInPicture="true"
             android:exported="false" />
-        <activity android:name=".ui.MainActivity" android:exported="false" />
+        <activity android:name=".ui.MainActivity" android:exported="false" android:screenOrientation="sensorLandscape" />
         <activity
             android:name=".ui.SetupActivity"
             android:banner="@drawable/banner"

@@ -13,6 +13,12 @@ data class WatchState(
 
 /** The rules for when something counts as watched and where it resumes. */
 object WatchProgress {
+    /** The episode that follows [id], or null for the last one (or one that is not in the list). */
+    fun after(episodes: List<Episode>, id: String): Episode? {
+        val at = episodes.indexOfFirst { it.id == id }
+        return if (at < 0) null else episodes.getOrNull(at + 1)
+    }
+
     private const val FINISHED_FRACTION = 0.92
     private const val CREDITS_MS = 90_000L
     private const val MIN_RESUME_MS = 30_000L

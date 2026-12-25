@@ -6,7 +6,7 @@ import android.view.KeyEvent
 
 /**
  * Typing a channel number on the remote: digits collect for a moment, then the channel is tuned.
- * A lone 0 is channel recall (back to the previous channel). Four digits tune at once.
+ * A lone 0 is channel recall (back to the previous channel). As many digits as the longest channel number has tune at once.
  */
 class NumberEntry(
     private val schedule: (Runnable, Long) -> Unit,
@@ -15,6 +15,7 @@ class NumberEntry(
     private val onCommit: (Int) -> Unit,
     private val onRecall: () -> Unit,
     private val waitMs: Long = 1500,
+    private val maxDigits: () -> Int = { MAX_DIGITS },
 ) {
     private val buffer = StringBuilder()
     private val commit = Runnable { finish() }
@@ -23,7 +24,7 @@ class NumberEntry(
         if (buffer.isEmpty() && d == 0) { onRecall(); return }
         buffer.append(d)
         cancel(commit)
-        if (buffer.length >= MAX_DIGITS) finish() else { onShow(buffer.toString()); schedule(commit, waitMs) }
+        if (buffer.length >= maxDigits()) finish() else { onShow(buffer.toString()); schedule(commit, waitMs) }
     }
 
     /** Tune now (also called when the timeout runs out). */
@@ -38,6 +39,9 @@ class NumberEntry(
     companion object {
         const val MAX_DIGITS = 4
 
+        /** Four, or more when the lineup has longer numbers. */
+        fun digitsFor(channels: List<app.xtrmeplayer.data.Channel>) = maxOf(MAX_DIGITS, (channels.maxOfOrNull { it.number } ?: 0).toString().length).coerceAtMost(9)
+
         /** 0-9 for the number row and the keypad, or -1 for any other key. */
         fun digitOf(keyCode: Int): Int = when (keyCode) {
             in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
@@ -45,9 +49,9 @@ class NumberEntry(
             else -> -1
         }
 
-        fun onMainThread(onShow: (String) -> Unit, onCommit: (Int) -> Unit, onRecall: () -> Unit): NumberEntry {
+        fun onMainThread(onShow: (String) -> Unit, onCommit: (Int) -> Unit, onRecall: () -> Unit, maxDigits: () -> Int = { MAX_DIGITS }): NumberEntry {
             val handler = Handler(Looper.getMainLooper())
-            return NumberEntry({ r, ms -> handler.postDelayed(r, ms) }, { handler.removeCallbacks(it) }, onShow, onCommit, onRecall)
+            return NumberEntry({ r, ms -> handler.postDelayed(r, ms) }, { handler.removeCallbacks(it) }, onShow, onCommit, onRecall, maxDigits = maxDigits)
         }
     }
 }
