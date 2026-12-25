@@ -331,6 +331,7 @@ class MainActivity : ThemedActivity() {
                 setLivePanel(true)
                 // Set the layout manager and adapter only when the list changes kind. Setting them again on every reload
                 // (an update finishing, coming back to the screen) rebuilt the list: scrolling reset and the cursor was lost.
+                showViewButton(false)
                 if (binding.items.adapter !== channelAdapter) {
                     binding.items.layoutManager = LinearLayoutManager(this@MainActivity)
                     binding.items.adapter = channelAdapter
@@ -356,16 +357,84 @@ class MainActivity : ThemedActivity() {
                     list to (if (mode == "movies") app.xtrmeplayer.data.overlayMovies(list, db.watchMap("movie"), app.xtrmeplayer.data.TraktCache(this@MainActivity).load())
                              else emptyMap<String, app.xtrmeplayer.data.WatchState>())
                 }
-                if (binding.items.adapter !== mediaAdapter) {
-                    binding.items.layoutManager = GridLayoutManager(this@MainActivity, 6)
+                showViewButton(true)
+                val layout = prefs.mediaLayout(mode)
+                val list = layout == "list"
+                val columns = when (layout) { "big" -> 4; "bigger" -> 3; else -> 6 }
+                val scale = when (layout) { "big" -> 1.45f; "bigger" -> 1.8f; else -> 1.0f }
+                if (binding.items.adapter !== mediaAdapter || mediaAdapter.listMode != list || mediaAdapter.posterScale != scale) {
+                    mediaAdapter.listMode = list
+                    mediaAdapter.posterScale = scale
+                    binding.items.layoutManager = if (list) LinearLayoutManager(this@MainActivity) else GridLayoutManager(this@MainActivity, columns)
                     binding.items.adapter = mediaAdapter
                 }
-                mediaAdapter.submitList(media) {
+                mediaAdapter.submitList(sortMedia(media, watched)) {
                     if (focusItemsWhenLoaded) { focusItemsWhenLoaded = false; restoreItemFocus() }
                 }
                 mediaAdapter.setWatch(watched)
                 updateEmptyState(media.isEmpty())
             }
+        }
+    }
+
+    private val layoutNames = listOf("posters" to "small posters", "big" to "big posters", "bigger" to "bigger posters", "list" to "list with rating and plot")
+
+    private val sortNames = listOf("provider" to "Provider order", "az" to "A to Z", "za" to "Z to A", "rating" to "Highest rated",
+        "unwatched" to "Unwatched first", "recent" to "Recently watched")
+
+    private fun sortOptions() = if (mode == "movies") sortNames else sortNames.filter { it.first !in setOf("unwatched", "recent") }
+
+    private fun sortMedia(list: List<MediaItem>, watched: Map<String, app.xtrmeplayer.data.WatchState>): List<MediaItem> {
+        if (categoryId == "continue") return list // newest first, as it was watched
+        return when (prefs.mediaSort(mode)) {
+            "az" -> list.sortedBy { it.name.lowercase() }
+            "za" -> list.sortedByDescending { it.name.lowercase() }
+            "rating" -> list.sortedByDescending { it.rating.toDoubleOrNull() ?: -1.0 }
+            "unwatched" -> list.sortedBy { watched[it.id]?.watched == true }
+            "recent" -> list.sortedByDescending { watched[it.id]?.updated ?: 0L }
+            else -> list
+        }
+    }
+
+    /** The View button above the movie and series list: how it is laid out and sorted, both remembered. */
+    private fun showViewButton(show: Boolean) {
+        val button = binding.viewButton
+        button.visibility = if (show) View.VISIBLE else View.GONE
+        (binding.items.layoutParams as android.widget.FrameLayout.LayoutParams).let {
+            it.topMargin = if (show) (44 * resources.displayMetrics.density).toInt() else 0
+            binding.items.layoutParams = it
+        }
+        if (!show) return
+        val sort = sortOptions().firstOrNull { it.first == prefs.mediaSort(mode) } ?: sortNames[0]
+        val layoutName = layoutNames.firstOrNull { it.first == prefs.mediaLayout(mode) }?.second ?: layoutNames[0].second
+        button.text = "View: $layoutName  \u00B7  ${sort.second}"
+        button.scaleOnFocus(1.05f)
+        button.setOnClickListener {
+            val layout = prefs.mediaLayout(mode)
+            val current = prefs.mediaSort(mode)
+            val options = mutableListOf<Option>()
+            layoutNames.forEach { (key, name) ->
+                options += Option((if (key == layout) "\u2713 " else "") + "Show as $name") { prefs.setMediaLayout(mode, key); loadData() }
+            }
+            sortOptions().forEach { (key, name) ->
+                options += Option((if (key == current) "\u2713 " else "") + "Sort: $name") { prefs.setMediaSort(mode, key); loadData() }
+            }
+            val what = if (mode == "movies") "movies" else "series"
+            options += Option("Erase all watch history of $what\u2026") {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("Erase all watch history of $what?")
+                    .setMessage("Progress, watched marks and Continue watching for every title are removed from this device, and from the Google TV home screen. Trakt is not changed.")
+                    .setPositiveButton("Erase") { _, _ ->
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) { app.xtrmeplayer.data.WatchNext.forget(this@MainActivity, db.clearAllWatch(mode)) }
+                            Toast.makeText(this@MainActivity, "Watch history erased", Toast.LENGTH_SHORT).show()
+                            if (categoryId == "continue") categoryId = "*"
+                            loadData()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+            showOptions(this, "View", options)
         }
     }
 

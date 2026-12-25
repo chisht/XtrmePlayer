@@ -106,6 +106,12 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean("watch_next", false)
         set(value) { prefs.edit().putBoolean("watch_next", value).apply() }
 
+    /** How the movie or series list is shown ("posters" or "list") and sorted ("provider", "az", "za", "rating", "unwatched", "recent"); remembered for each. */
+    fun mediaLayout(kind: String): String = prefs.getString("media_layout_$kind", "posters")!!
+    fun setMediaLayout(kind: String, value: String) { prefs.edit().putString("media_layout_$kind", value).apply() }
+    fun mediaSort(kind: String): String = prefs.getString("media_sort_$kind", "provider")!!
+    fun setMediaSort(kind: String, value: String) { prefs.edit().putString("media_sort_$kind", value).apply() }
+
     /** Optional Favourite channels, Recent channels and On now rows on the Google TV home screen. */
     var homeRows: Boolean
         get() = prefs.getBoolean("home_rows", false)
