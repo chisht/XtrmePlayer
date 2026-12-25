@@ -12,12 +12,9 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.xtrmeplayer.data.AppPrefs
 import app.xtrmeplayer.data.Catchup
 import app.xtrmeplayer.data.KeyAction
@@ -36,8 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerActivity : ThemedActivity() {
@@ -69,7 +64,9 @@ class PlayerActivity : ThemedActivity() {
     private var traktRef: app.xtrmeplayer.data.MediaRef? = null
     private var traktStarted = false
     private val trakt by lazy { app.xtrmeplayer.data.TraktClient(app.xtrmeplayer.data.TraktStore(this)) }
-    private val retryPlayback = Runnable { player?.let { it.prepare(); it.playWhenReady = true } }
+    private val retryPlayback = Runnable { player?.let(PlayerFactory::restart) }
+    /** Between onStart and onStop. A list that finishes loading, or a typed channel number, must not start playing after Home. */
+    private var started = false
 
     // After switching channels the decoder sometimes fails to start the picture: the sound plays, the screen stays blank,
     // and it stays that way. If no picture has appeared a few seconds after a live stream is ready, start the player afresh.
@@ -77,7 +74,9 @@ class PlayerActivity : ThemedActivity() {
     private var recoveries = 0
     private val checkPicture = Runnable {
         val exo = player ?: return@Runnable
-        if (currentLive && !frameSeen && exo.playbackState == Player.STATE_READY && recoveries < 2) {
+        // A radio channel has no picture to wait for.
+        val hasVideo = exo.currentTracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_VIDEO)
+        if (currentLive && !frameSeen && hasVideo && exo.playbackState == Player.STATE_READY && recoveries < 2) {
             recoveries++
             app.xtrmeplayer.data.CrashLog.note(this, "No picture after switching channel (sound only): restarting the player ($recoveries of 2)")
             exo.removeListener(playerListener)
@@ -107,7 +106,7 @@ class PlayerActivity : ThemedActivity() {
         // The player has nothing to type into. Keep the keyboard service out of this window so it can never
         // sit in front of the arrow keys that change channel.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-        savedInstanceState?.let { position = it.getInt(STATE_POSITION) }
+        restoredChannel = savedInstanceState?.getString(STATE_CHANNEL)
         // Hold the grow-from-the-mini-window animation until the picture is attached, but never for long.
         onBackPressedDispatcher.addCallback(this, closeOverlayOnBack)
         postponeEnterTransition()
@@ -120,8 +119,11 @@ class PlayerActivity : ThemedActivity() {
         watchStreams()
     }
 
+    /** The channel that was on when Android closed this screen; it can be another one than the screen was opened with. */
+    private var restoredChannel: String? = null
+
     private suspend fun loadSource(restored: Boolean) {
-        val channelId = intent.getStringExtra(EXTRA_CHANNEL)
+        val channelId = restoredChannel ?: intent.getStringExtra(EXTRA_CHANNEL)
         if (channelId != null) {
             val categoryId = intent.getStringExtra(EXTRA_CATEGORY) ?: "*"
             val favourites = intent.getBooleanExtra(EXTRA_FAVOURITES, false)
@@ -129,18 +131,25 @@ class PlayerActivity : ThemedActivity() {
             val only = intent.getStringArrayExtra(EXTRA_LIST)
             val list = withContext(Dispatchers.IO) {
                 // Opened from a search: Up/Down walk the search results, not the whole lineup.
-                val group = if (only != null) only.mapNotNull { db.channel(it) } else db.channels(categoryId, favourites, hideAdult)
+                val all = if (only != null) only.mapNotNull { db.channel(it) } else db.channels(categoryId, favourites, hideAdult)
+                // Up/Down skip hidden channels, unless a hidden one is what was opened.
+                val group = AppPrefs(this@PlayerActivity).visibleChannels(all).takeIf { shown -> only == null && shown.any { it.id == channelId } } ?: all
                 // The requested channel is always playable even if a filter would hide it from the list.
                 if (group.any { it.id == channelId }) group else listOfNotNull(db.channel(channelId)) + group
             }
+            // A home screen tile or a link can name a channel the provider has dropped. Playing some other channel instead is worse.
+            val index = list.indexOfFirst { it.id == channelId }
+            if (index < 0) {
+                Toast.makeText(this, "This channel is no longer in the list", Toast.LENGTH_LONG).show()
+                finish(); return
+            }
             channels = list
-            if (!restored) position = list.indexOfFirst { it.id == channelId }.coerceAtLeast(0)
-            if (list.isEmpty()) { finish(); return }
+            position = index
             // Live TV has nothing to pause or seek; the player's own control bar only sat on the picture and dimmed it.
             binding.playerView.useController = false
             // Coming from the mini player on this channel: take over its stream instead of opening it again.
-            val offered = if (!restored) SharedStream.take(channelId) else null
-            if (offered != null) attach(offered) else ensurePlayer()
+            val offered = if (!restored && started) SharedStream.take(channelId) else null
+            if (offered != null) { attach(offered); PlayerFactory.revive(offered) }
             playChannel(position, adopted = offered != null)
             binding.playerView.post { startPostponedEnterTransition() }
         } else {
@@ -174,7 +183,6 @@ class PlayerActivity : ThemedActivity() {
             if (startPositionMs > 0) Toast.makeText(this, "Resuming from ${WatchProgress.clock(startPositionMs)}", Toast.LENGTH_SHORT).show()
             binding.playerView.findViewById<android.widget.TextView>(R.id.barTitle)?.text = title
             if (url == null) { finish(); return }
-            ensurePlayer(vod = true)
             play(url, false)
             binding.playerView.post { startPostponedEnterTransition() }
         }
@@ -219,12 +227,18 @@ class PlayerActivity : ThemedActivity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         startSession()
         // The player is released in onStop; rebuild and resume after Home / app switching.
         if (player == null && (channels.isNotEmpty() || currentUrl != null)) {
-            ensurePlayer(vod = !currentLive)
             currentUrl?.let { play(it, currentLive) }
         }
+    }
+
+    private fun retryLater() {
+        retries++
+        binding.playerView.removeCallbacks(retryPlayback)
+        binding.playerView.postDelayed(retryPlayback, 1500L * retries)
     }
 
     private val playerListener = object : Player.Listener {
@@ -235,6 +249,8 @@ class PlayerActivity : ThemedActivity() {
                 override fun onPlaybackStateChanged(state: Int) {
                     if (state == Player.STATE_READY) retries = 0
                     if (state == Player.STATE_READY && !traktStarted) { traktStarted = true; scrobble("start") }
+                    // A live channel never ends: the provider closed the connection, and the picture would stay frozen.
+                    if (state == Player.STATE_ENDED && currentLive && retries < MAX_RETRIES) retryLater()
                     if (state == Player.STATE_ENDED) { saveWatch(); finishTrakt() }
                 }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -242,11 +258,7 @@ class PlayerActivity : ThemedActivity() {
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     // Live streams drop now and then; try again a few times before bothering the user.
-                    if (currentLive && retries < MAX_RETRIES) {
-                        retries++
-                        binding.playerView.removeCallbacks(retryPlayback)
-                        binding.playerView.postDelayed(retryPlayback, 1500L * retries)
-                    } else {
+                    if (currentLive && retries < MAX_RETRIES) retryLater() else {
                         Toast.makeText(this@PlayerActivity, "Playback failed: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -299,6 +311,7 @@ class PlayerActivity : ThemedActivity() {
         val channel = channels[position]
         android.util.Log.i("PlayerActivity", "playing channel ${channel.id} (${channel.name}) at $position of ${channels.size}")
         retries = 0
+        recoveries = 0
         AppPrefs(this).noteChannel(channel)
         if (adopted) { currentUrl = client.liveUrl(channel.id); currentLive = true } else play(client.liveUrl(channel.id), true)
         binding.channelTitle.text = (if (channel.number > 0) "${channel.number}  " else "") + channel.name
@@ -319,7 +332,7 @@ class PlayerActivity : ThemedActivity() {
         val index = channels.indexOfFirst { it.id == channel.id }
         if (index >= 0) { playChannel(index); return }
         lifecycleScope.launch {
-            val all = withContext(Dispatchers.IO) { db.channels("*", false, AppPrefs(this@PlayerActivity).hideAdult) }
+            val all = withContext(Dispatchers.IO) { AppPrefs(this@PlayerActivity).let { it.visibleChannels(db.channels("*", false, it.hideAdult)) } }
             channels = if (all.any { it.id == channel.id }) all else listOf(channel) + all
             playChannel(channels.indexOfFirst { it.id == channel.id }.coerceAtLeast(0))
         }
@@ -392,8 +405,8 @@ class PlayerActivity : ThemedActivity() {
         epgJob?.cancel()
         epgJob = lifecycleScope.launch {
             val now = System.currentTimeMillis()
-            val listing = epg.nowNext(channel, now).ifEmpty {
-                epg.schedule(channel, now, now + 6 * 60 * 60_000L).take(2)
+            val listing = withContext(Dispatchers.IO) {
+                epg.nowNext(channel, now).ifEmpty { epg.schedule(channel, now, now + 6 * 60 * 60_000L).take(2) }
             }
             val current = listing.firstOrNull()
             binding.programmeTitle.text = current?.let { "${time(it.start)}  ${it.title}" } ?: "No programme information"
@@ -447,12 +460,12 @@ class PlayerActivity : ThemedActivity() {
     private fun play(url: String, live: Boolean) {
         currentUrl = url
         currentLive = live
+        if (!started) return // onStart picks it up from here
         frameSeen = false
+        binding.playerView.removeCallbacks(retryPlayback) // still for the channel before this one
         binding.playerView.removeCallbacks(checkPicture)
         if (live) binding.playerView.postDelayed(checkPicture, 6_000)
-        val item = MediaItem.Builder().setUri(url)
-            .setMimeType(if (live) MimeTypes.VIDEO_MP2T else null)
-            .build()
+        val item = if (live) PlayerFactory.liveItem(url) else MediaItem.fromUri(url)
         val exo = ensurePlayer(vod = !live)
         if (!live && startPositionMs > 0) exo.setMediaItem(item, startPositionMs) else exo.setMediaItem(item)
         exo.prepare()
@@ -467,7 +480,8 @@ class PlayerActivity : ThemedActivity() {
         val p = player ?: return
         val duration = p.duration.takeIf { it > 0 } ?: return
         val progress = p.currentPosition * 100.0 / duration
-        lifecycleScope.launch(Dispatchers.IO) { try { trakt.scrobble(action, ref, progress) } catch (_: Exception) { } }
+        val trakt = trakt
+        background.launch { try { trakt.scrobble(action, ref, progress) } catch (_: Exception) { } }
     }
 
     /** Leaving or finishing: a final stop, and past 80% the cache gets the tick straight away. */
@@ -479,8 +493,9 @@ class PlayerActivity : ThemedActivity() {
         val p = player ?: return
         val duration = p.duration.takeIf { it > 0 } ?: return
         if (p.currentPosition * 100.0 / duration >= 80) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val cache = app.xtrmeplayer.data.TraktCache(this@PlayerActivity)
+            val context = applicationContext
+            background.launch {
+                val cache = app.xtrmeplayer.data.TraktCache(context)
                 cache.save(cache.load().also { it.mark(ref) })
             }
         }
@@ -488,16 +503,18 @@ class PlayerActivity : ThemedActivity() {
 
     /** Remembers how far the movie or episode has played, so it resumes there and shows as watched when finished. */
     private fun saveWatch() {
-        val key = watchKey ?: return
         val p = player ?: return
         if (currentLive) return
         val duration = p.duration.takeIf { it > 0 } ?: return
         val position = p.currentPosition
         startPositionMs = if (WatchProgress.finished(position, duration)) 0 else position
+        // A catch-up programme is not remembered, but does carry on from here after Home.
+        val key = watchKey ?: return
         val title = watchTitle; val series = watchSeries
-        lifecycleScope.launch(Dispatchers.IO) {
+        val db = db; val context = applicationContext
+        background.launch {
             db.saveWatch(key, title, position, duration, series)
-            app.xtrmeplayer.data.WatchNext.update(this@PlayerActivity, key, title, position, duration, series)
+            app.xtrmeplayer.data.WatchNext.update(context, key, title, position, duration, series)
         }
     }
 
@@ -513,7 +530,7 @@ class PlayerActivity : ThemedActivity() {
         lastSeekAt = now
         val step = longArrayOf(10, 30, 60, 300, 600)[minOf(seekStreak / 2, 4)] * 1000L
         val duration = if (p.duration > 0) p.duration else Long.MAX_VALUE
-        val target = (p.currentPosition + direction * step).coerceIn(0, duration - 1000)
+        val target = (p.currentPosition + direction * step).coerceIn(0, (duration - 1000).coerceAtLeast(0))
         p.seekTo(target)
         fun fmt(ms: Long) = "%d:%02d:%02d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60)
         seekToast?.cancel()
@@ -560,6 +577,8 @@ class PlayerActivity : ThemedActivity() {
                 KeyEvent.KEYCODE_DPAD_UP -> { playChannel(position - 1); return true }
                 KeyEvent.KEYCODE_DPAD_DOWN -> { playChannel(position + 1); return true }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    // Another app took the sound and live TV was paused: there is no other button to carry on with.
+                    if (player?.playWhenReady == false) player?.let(PlayerFactory::restart)
                     channels.getOrNull(position)?.let { showProgramme(it) }
                     showOverlay()
                 }
@@ -580,7 +599,7 @@ class PlayerActivity : ThemedActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putInt(STATE_POSITION, position)
+        if (currentLive) outState.putString(STATE_CHANNEL, channels.getOrNull(position)?.id)
     }
 
     override fun onPause() {
@@ -605,6 +624,7 @@ class PlayerActivity : ThemedActivity() {
 
     override fun onStop() {
         super.onStop()
+        started = false
         stopSession()
         app.xtrmeplayer.data.HomeRows.refreshAsync(this)
         saveWatch()
@@ -618,7 +638,12 @@ class PlayerActivity : ThemedActivity() {
 
     companion object {
         private const val MAX_RETRIES = 3
-        private const val STATE_POSITION = "position"
+        private const val STATE_CHANNEL = "state_channel"
+        /**
+         * Saving the position and telling Trakt happen as the screen closes, so they must not be cancelled with it. One at a
+         * time, in order: "stop" never overtakes "start", and the last position saved is the last one watched.
+         */
+        private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
         const val EXTRA_CHANNEL = "channel"
         const val EXTRA_CATEGORY = "category"
         const val EXTRA_FAVOURITES = "favourites"

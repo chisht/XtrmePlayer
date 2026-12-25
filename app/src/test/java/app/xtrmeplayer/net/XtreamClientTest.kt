@@ -137,4 +137,31 @@ class XtreamClientTest {
         assertEquals(1_699_995_600_000L, listing.first().start)
         assertEquals("get_simple_data_table", server.takeRequest().requestUrl?.queryParameter("action"))
     }
+
+    @Test fun seriesEpisodesSentAsAnArrayOfSeasonsAreRead() = runBlocking {
+        // PHP writes seasons 0, 1, 2... as an array instead of an object.
+        server.enqueue(MockResponse().setBody("""{"episodes":[[{"id":"1","episode_num":1,"title":"Special","season":0}],[{"id":"11","episode_num":1,"title":"Pilot","season":1},{"id":"12","episode_num":2,"title":"Two"}]]}"""))
+        val episodes = client.seriesInfo("5")
+        assertEquals(listOf("1", "11", "12"), episodes.map { it.id })
+        assertEquals(listOf(0, 1, 1), episodes.map { it.season })
+    }
+
+    @Test fun seriesEpisodesSentAsOneFlatListAreRead() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"episodes":[{"id":"21","episode_num":1,"title":"A","season":2},{"id":"11","episode_num":1,"title":"B","season":1}]}"""))
+        assertEquals(listOf("11" to 1, "21" to 2), client.seriesInfo("5").map { it.id to it.season })
+    }
+
+    @Test fun listingTitlesThatAreNotBase64AreKeptAsTheyAre() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"epg_listings":[
+            {"title":"Evening News","start_timestamp":"1704110400","stop_timestamp":"1704114000","description":"All the day's stories."},
+            {"title":"News","start_timestamp":"1704114000","stop_timestamp":"1704117600","description":""}]}"""))
+        val listing = client.shortEpg("42")
+        assertEquals(listOf("Evening News", "News"), listing.map { it.title })
+        assertEquals("All the day's stories.", listing.first().description)
+    }
+
+    @Test fun aWholePastedLinkBecomesTheServerAddress() {
+        assertEquals("http://example.com:8080/", XtreamClient.normalizeServer("http://example.com:8080/get.php?username=u&password=p&type=m3u_plus").toString())
+        assertEquals("http://example.com:8080/", XtreamClient.normalizeServer("http://example.com:8080/player_api.php?username=u&password=p").toString())
+    }
 }

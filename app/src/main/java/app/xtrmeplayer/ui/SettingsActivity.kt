@@ -161,6 +161,7 @@ class SettingsActivity : ThemedActivity() {
             val before = store.load()
             val after = before.copy(server = binding.server.text.toString(), username = binding.username.text.toString(), password = binding.password.text.toString(), userAgent = binding.userAgent.text.toString(), epgUrl = if (before.isPlaylist) binding.epgUrl.text.toString().trim() else before.epgUrl)
             store.save(after)
+            if (before.server.trim() != after.server.trim()) prefs.serverTimezone = "" // asked for again; catch-up times depend on it
             // A running update is only restarted when the login changed; otherwise pressing this must not throw away minutes of downloading.
             val loginChanged = before.server != after.server || before.username != after.username || before.password != after.password || before.userAgent != after.userAgent
             SyncWorker.schedule(this); SyncWorker.refreshNow(this, replace = loginChanged)

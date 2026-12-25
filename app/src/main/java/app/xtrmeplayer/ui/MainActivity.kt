@@ -180,7 +180,7 @@ class MainActivity : ThemedActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (mode == "live") mini.resume()
+        mini.resume()
     }
 
     override fun onDestroy() {
@@ -193,7 +193,7 @@ class MainActivity : ThemedActivity() {
         super.onStop()
         previewJob?.cancel()
         app.xtrmeplayer.data.HomeRows.refreshAsync(this)
-        mini.release() // every open stream counts against the provider's connection limit
+        mini.stop() // every open stream counts against the provider's connection limit
     }
 
     override fun onResume() {
@@ -758,10 +758,7 @@ class MainActivity : ThemedActivity() {
 
     /** Drops hidden channels, and channels whose group is hidden, from what is shown. */
     private fun visible(list: List<Channel>): List<Channel> {
-        val channels = prefs.hiddenChannels
-        val groups = prefs.hiddenGroups
-        if (channels.isEmpty() && groups.isEmpty()) return list
-        return list.filterNot { it.id in channels || prefs.groupKey("live", it.categoryId) in groups }
+        return prefs.visibleChannels(list)
     }
 
     private fun channelOptions(channel: Channel) = showOptions(this, channel.name, listOf(

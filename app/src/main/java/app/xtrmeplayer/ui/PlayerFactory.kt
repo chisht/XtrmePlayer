@@ -6,7 +6,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** One way to build the player, so the full-screen player and the mini player talk to the provider identically. */
@@ -14,7 +13,7 @@ import java.util.concurrent.TimeUnit
 object PlayerFactory {
     /** [buffer] only changes how much is loaded ahead; leave it at Normal for live TV. */
     fun build(context: Context, userAgent: String, buffer: app.xtrmeplayer.data.BufferMode = app.xtrmeplayer.data.BufferMode.NORMAL, live: Boolean = false): ExoPlayer {
-        val http = OkHttpClient.Builder()
+        val http = app.xtrmeplayer.net.XtreamClient.defaultHttp().newBuilder()
             .addInterceptor { chain ->
                 chain.proceed(chain.request().newBuilder()
                     .header("User-Agent", userAgent)
@@ -45,6 +44,15 @@ object PlayerFactory {
             )
         }
         return builder
+            // Pause for a call or an assistant, and when headphones are unplugged; never talk over another app.
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http)))
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
@@ -56,7 +64,26 @@ object PlayerFactory {
             }
     }
 
-    fun liveItem(url: String): MediaItem = MediaItem.Builder().setUri(url).setMimeType(MimeTypes.VIDEO_MP2T).build()
+    /** A live channel or a catch-up programme. Playlist (M3U) channels are often HLS, which is not an MPEG-TS stream. */
+    fun liveItem(url: String): MediaItem = MediaItem.Builder().setUri(url).setMimeType(liveMimeType(url)).build()
+
+    fun liveMimeType(url: String): String {
+        val path = url.substringBefore('#').substringBefore('?').substringBefore('|')
+        return if (path.endsWith(".m3u8", ignoreCase = true)) MimeTypes.APPLICATION_M3U8 else MimeTypes.VIDEO_MP2T
+    }
+
+    /** Opens the current live stream again from its live edge: after an error, or when the provider closed the connection. */
+    fun restart(exo: ExoPlayer) {
+        exo.stop()
+        exo.seekToDefaultPosition()
+        exo.prepare()
+        exo.playWhenReady = true
+    }
+
+    /** A stream taken over from another screen may have failed or ended just before: then nothing would ever restart it. */
+    fun revive(exo: ExoPlayer) {
+        if (exo.playbackState == androidx.media3.common.Player.STATE_IDLE || exo.playbackState == androidx.media3.common.Player.STATE_ENDED) restart(exo)
+    }
 
     /**
      * A stream handed to another screen keeps its video size, so the new picture frame is never told it and the

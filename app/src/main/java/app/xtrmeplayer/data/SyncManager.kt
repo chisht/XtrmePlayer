@@ -2,7 +2,10 @@ package app.xtrmeplayer.data
 
 import android.content.Context
 import app.xtrmeplayer.net.XtreamClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -12,7 +15,6 @@ data class SyncProgress(val text: String, val catalogueReady: Boolean = false)
 
 class SyncManager(context: Context) {
     private val appContext = context.applicationContext
-    private val db = PlayerDb.get(appContext)
     private val store = CredentialStore(appContext)
 
     /** [progress] is told what the sync is doing, in words the home screen can show. */
@@ -30,10 +32,16 @@ class SyncManager(context: Context) {
         }
 
     private suspend fun run(includeEpg: Boolean, report: (SyncProgress) -> Unit): CatalogueCounts {
-        val credentials = store.load()
-        if (!credentials.configured) throw IllegalStateException("Provider account is not configured")
-        fun progress(text: String, ready: Boolean = false) = report(SyncProgress(text, ready))
-        if (credentials.isPlaylist) return runPlaylist(credentials, includeEpg, ::progress)
+        // The login and the database are taken together, here: this may have waited for another update to finish, and the
+        // provider can have been switched meanwhile. One provider's channels must never land in the other's database.
+        val provider = store.active()
+        val credentials = provider?.credentials ?: Credentials()
+        if (provider == null || !credentials.configured) throw IllegalStateException("Provider account is not configured")
+        val db = PlayerDb.get(appContext, provider.dbFile)
+        val context = currentCoroutineContext()
+        // Reporting is also where a cancelled update stops: the guide import runs for minutes without suspending.
+        fun progress(text: String, ready: Boolean = false) { context.ensureActive(); report(SyncProgress(text, ready)) }
+        if (credentials.isPlaylist) return runPlaylist(db, credentials, includeEpg, ::progress)
         val client = XtreamClient(credentials)
         progress("Signing in…")
         client.account()
@@ -42,32 +50,36 @@ class SyncManager(context: Context) {
         val channels = AdultFilter.channels(client.liveStreams(), liveCategories)
         // Movies and series are optional (a live-only account has none), but a failure must be said, not hidden:
         // a quiet empty list looked exactly like "this provider has no movies".
+        // Null means "could not be loaded": what is already stored is then kept, not wiped.
         val warnings = mutableListOf<String>()
-        suspend fun <T> optional(what: String, load: suspend () -> List<T>): List<T> = try {
+        suspend fun <T> optional(what: String, load: suspend () -> List<T>): List<T>? = try {
             load()
+        } catch (e: CancellationException) {
+            throw e // the update was stopped (network lost, or restarted): that is not an empty list
         } catch (e: Throwable) {
             val reason = e.message ?: e.javaClass.simpleName
             CrashLog.note(appContext, "Could not load $what", e)
             warnings += "$what: $reason"
-            emptyList()
+            null
         }
         progress("Downloading movie groups…")
-        val vodCategories = AdultFilter.categories(optional("movie groups") { client.vodCategories() })
+        val vodCategories = optional("movie groups") { client.vodCategories() }?.let(AdultFilter::categories)
         progress("Downloading movies…")
-        val movies = AdultFilter.media(optional("movies") { client.vodStreams() }, vodCategories)
+        // Without fresh groups the stored ones still tell which titles are adult.
+        val movies = optional("movies") { client.vodStreams() }?.let { AdultFilter.media(it, vodCategories ?: db.categories("vod")) }
         progress("Downloading series…")
-        val seriesCategories = AdultFilter.categories(optional("series groups") { client.seriesCategories() })
-        val series = AdultFilter.media(optional("series") { client.series() }, seriesCategories)
-        progress("Saving ${channels.size} channels, ${movies.size} movies, ${series.size} series…")
+        val seriesCategories = optional("series groups") { client.seriesCategories() }?.let(AdultFilter::categories)
+        val series = optional("series") { client.series() }?.let { AdultFilter.media(it, seriesCategories ?: db.categories("series")) }
+        progress("Saving ${channels.size} channels, ${movies?.size ?: 0} movies, ${series?.size ?: 0} series…")
         db.replaceCatalogue(liveCategories, vodCategories, seriesCategories, channels, movies, series)
-        if (includeEpg) importGuide(client.xmlTvRequest(), client.httpClient, channels) { text, ready -> progress(text, ready) }
+        if (includeEpg) importGuide(db, client.xmlTvRequest(), client.httpClient, channels) { text, ready -> progress(text, ready) }
         db.putMeta("sync_error", "")
         db.putMeta("sync_warnings", warnings.joinToString("; "))
-        return CatalogueCounts(channels.size, movies.size, series.size)
+        return CatalogueCounts(channels.size, movies?.size ?: 0, series?.size ?: 0)
     }
 
     /** A playlist (M3U) provider: one download gives the channels, the movies and the guide link. */
-    private fun runPlaylist(credentials: Credentials, includeEpg: Boolean, progress: (String, Boolean) -> Unit): CatalogueCounts {
+    private fun runPlaylist(db: PlayerDb, credentials: Credentials, includeEpg: Boolean, progress: (String, Boolean) -> Unit): CatalogueCounts {
         val http = XtreamClient.defaultHttp()
         progress("Downloading the playlist…", false)
         val playlist = http.newCall(okhttp3.Request.Builder().url(credentials.server.trim()).header("User-Agent", credentials.userAgent).build()).execute().use { response ->
@@ -86,7 +98,7 @@ class SyncManager(context: Context) {
         val guide = credentials.epgUrl.trim().ifBlank { playlist.epgUrl }
         if (includeEpg) {
             if (guide.isBlank()) db.putMeta("epg_status", "no guide link in the playlist")
-            else importGuide(okhttp3.Request.Builder().url(guide).header("User-Agent", credentials.userAgent).header("Accept-Encoding", "gzip").build(), http, channels, progress)
+            else importGuide(db, okhttp3.Request.Builder().url(guide).header("User-Agent", credentials.userAgent).header("Accept-Encoding", "gzip").build(), http, channels, progress)
         }
         db.putMeta("sync_error", "")
         db.putMeta("sync_warnings", "")
@@ -94,7 +106,7 @@ class SyncManager(context: Context) {
     }
 
     /** Downloads and imports the XMLTV guide. A guide problem must never discard a good catalogue; the reason is recorded for the screen. */
-    private fun importGuide(request: okhttp3.Request, baseHttp: okhttp3.OkHttpClient, channels: List<Channel>, progress: (String, Boolean) -> Unit) {
+    private fun importGuide(db: PlayerDb, request: okhttp3.Request, baseHttp: okhttp3.OkHttpClient, channels: List<Channel>, progress: (String, Boolean) -> Unit) {
         progress("Channels are ready. Downloading the TV guide, you can watch meanwhile…", true)
         // A guide problem must never discard a good catalogue; record why instead so the UI can say.
         fun download(http: okhttp3.OkHttpClient): String =
@@ -132,6 +144,8 @@ class SyncManager(context: Context) {
                 if (prefs.guideHttp1 != useHttp1) prefs.guideHttp1 = useHttp1
                 if (attempt > 1) CrashLog.note(appContext, "Guide downloaded on attempt $attempt over ${if (useHttp1) "HTTP/1.1" else "HTTP/2"}: $status")
                 break
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val over = if (useHttp1) "HTTP/1.1" else "HTTP/2"
                 // A failed attempt that is retried is one line; the full trace is kept only when the last attempt fails too.

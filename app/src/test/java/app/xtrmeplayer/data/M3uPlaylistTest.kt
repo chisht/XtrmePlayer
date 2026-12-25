@@ -52,4 +52,14 @@ class M3uPlaylistTest {
         assertTrue(M3uParser.isMovie(M3uEntry("x", "http://h/a/b.mp4?x=1", "", "", "General", 0)))
         assertFalse(M3uParser.isMovie(M3uEntry("x", "http://h/live/1.ts", "", "", "General", 0)))
     }
+
+    @Test fun aNameMayContainCommas() {
+        val list = M3uParser.parse("""
+            #EXTM3U
+            #EXTINF:-1 group-title="News, Local",News, Weather and Sport
+            http://stream.example/live/1.ts
+        """.trimIndent().byteInputStream())
+        assertEquals("News, Weather and Sport", list.entries.single().name)
+        assertEquals("News, Local", list.entries.single().group)
+    }
 }

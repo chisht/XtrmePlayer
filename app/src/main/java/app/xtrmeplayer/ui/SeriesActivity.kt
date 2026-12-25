@@ -48,24 +48,41 @@ class SeriesActivity : ThemedActivity() {
         binding.episodes.adapter = adapter
         lifecycleScope.launch {
             binding.status.text = "Loading episodes…"
+            var refresh = false
             try {
                 val loaded = withContext(Dispatchers.IO) {
                     val stored = db.episodes(seriesId)
                     val cached = if (stored.isNotEmpty()) app.xtrmeplayer.data.EpisodeCache.merge(this@SeriesActivity, seriesId, stored) else null
                     // No cache (expired, or cleared by Android): fetch again. Offline, the stored titles and dates still show.
-                    cached ?: try {
-                        XtreamClient(CredentialStore(this@SeriesActivity).load()).seriesInfo(seriesId).also {
-                            db.replaceEpisodes(seriesId, it); app.xtrmeplayer.data.EpisodeCache.save(this@SeriesActivity, seriesId, it)
-                        }
-                    } catch (e: Exception) { if (stored.isNotEmpty()) stored else throw e }
+                    refresh = cached != null && app.xtrmeplayer.data.EpisodeCache.isStale(this@SeriesActivity, seriesId)
+                    cached ?: try { download() } catch (e: Exception) { if (stored.isNotEmpty()) stored else throw e }
                 }
                 episodes.clear(); episodes.addAll(loaded)
                 // One season: straight to its episodes. Several: the seasons first, like the series' own page.
                 openSeason = seasonNumbers.singleOrNull()
                 showRows()
                 refreshWatch()
+                if (refresh) lookForNewEpisodes()
             } catch (e: Exception) { binding.status.text = e.message ?: "Unable to load episodes" }
         }
+    }
+
+    private suspend fun download(): List<Episode> =
+        XtreamClient(CredentialStore(this).load()).seriesInfo(seriesId).also {
+            db.replaceEpisodes(seriesId, it); app.xtrmeplayer.data.EpisodeCache.save(this, seriesId, it)
+        }
+
+    /** The saved list is on screen already; if the provider has added or removed episodes since, show that without moving the cursor. */
+    private suspend fun lookForNewEpisodes() {
+        val latest = try { withContext(Dispatchers.IO) { download() } }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { return } // offline: the saved list will do
+        if (latest.isEmpty() || latest.map { it.id } == episodes.map { it.id }) return
+        val focused = binding.episodes.focusedChild?.let { binding.episodes.getChildAdapterPosition(it) }?.let(rows::getOrNull)
+        episodes.clear(); episodes.addAll(latest)
+        if (openSeason != null && openSeason !in seasonNumbers) openSeason = null
+        showRows((focused as? Row.Season)?.number, (focused as? Row.Ep)?.episode?.id)
+        refreshWatch()
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -86,7 +103,7 @@ class SeriesActivity : ThemedActivity() {
         refreshWatch()
     }
 
-    private fun showRows(focusSeason: Int? = null) {
+    private fun showRows(focusSeason: Int? = null, focusEpisode: String? = null) {
         val open = openSeason
         rows = if (open == null) seasonNumbers.map { n -> Row.Season(n, episodes.count { it.season == n }) }
                else episodes.filter { it.season == open }.map { Row.Ep(it) }
@@ -94,9 +111,11 @@ class SeriesActivity : ThemedActivity() {
         adapter.notifyDataSetChanged()
         binding.status.text = if (open == null) "${seasonNumbers.size} seasons  \u00B7  ${episodes.size} episodes  \u00B7  select a season"
             else (if (seasonNumbers.size > 1) "Season $open  \u00B7  " else "") + "${rows.size} episodes" + if (seasonNumbers.size > 1) "  \u00B7  Back returns to the seasons" else ""
-        binding.episodes.scrollToPosition(0)
+        val at = rows.indexOfFirst { row ->
+            when (row) { is Row.Season -> row.number == focusSeason; is Row.Ep -> row.episode.id == focusEpisode }
+        }.coerceAtLeast(0)
+        binding.episodes.scrollToPosition(at) // a row that is off screen has no view to focus
         binding.episodes.post {
-            val at = if (focusSeason != null) rows.indexOfFirst { it is Row.Season && it.number == focusSeason }.coerceAtLeast(0) else 0
             binding.episodes.findViewHolderForAdapterPosition(at)?.itemView?.requestFocus()
         }
     }

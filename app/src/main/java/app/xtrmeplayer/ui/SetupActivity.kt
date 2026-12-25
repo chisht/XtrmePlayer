@@ -41,8 +41,9 @@ class SetupActivity : ThemedActivity() {
         binding.serverLayout.hint = if (playlist) "Playlist link (.m3u or .m3u8)" else getString(app.xtrmeplayer.R.string.server)
     }
 
-    private suspend fun checkPlaylist(link: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val request = okhttp3.Request.Builder().url(link.trim()).build()
+    private suspend fun checkPlaylist(link: String, userAgent: String) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val request = okhttp3.Request.Builder().url(link.trim())
+            .header("User-Agent", app.xtrmeplayer.data.UserAgent.resolve(this@SetupActivity, userAgent)).build()
         XtreamClient.defaultHttp().newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw java.io.IOException("The playlist server returned HTTP ${response.code}")
             val head = response.body?.source()?.let { it.request(4096); it.buffer.snapshot().utf8() }.orEmpty()
@@ -65,7 +66,7 @@ class SetupActivity : ThemedActivity() {
         binding.status.text = getString(app.xtrmeplayer.R.string.connecting)
         lifecycleScope.launch {
             try {
-                if (playlist) checkPlaylist(credentials.server) else XtreamClient(credentials).account()
+                if (playlist) checkPlaylist(credentials.server, credentials.userAgent) else XtreamClient(credentials).account()
                 if (addMode) {
                     // A new provider joins the list and becomes the active one; its channels download in the background.
                     val provider = store.add(binding.providerName.text.toString(), credentials)

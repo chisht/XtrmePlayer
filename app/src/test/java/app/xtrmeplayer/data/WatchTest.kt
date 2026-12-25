@@ -20,8 +20,8 @@ class WatchTest {
     private lateinit var db: PlayerDb
     private val minute = 60_000L
 
-    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); context.deleteDatabase("player.db"); db = PlayerDb.get(context) }
-    @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
+    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); PlayerDb.delete(context, "player.db"); db = PlayerDb.get(context) }
+    @After fun tearDown() { db.close(); PlayerDb.delete(context, "player.db") }
 
     @Test fun finishedMeansNearlyAllPlayedOrOnlyCreditsLeft() {
         assertFalse(WatchProgress.finished(60 * minute, 120 * minute))

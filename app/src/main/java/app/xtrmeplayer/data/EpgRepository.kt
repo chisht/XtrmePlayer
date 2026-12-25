@@ -52,7 +52,11 @@ class EpgRepository private constructor(context: Context, val dbFile: String) {
     }
 
     /** True when a provider lookup could still add something for this channel. */
-    fun canFetch(channel: Channel) = remote[channel.id] == null && db.epgKey(channel) == null
+    fun canFetch(channel: Channel): Boolean {
+        // An old answer is asked for again; it used to block every later lookup, so now/next vanished after ten minutes.
+        val fresh = remote[channel.id]?.let { System.currentTimeMillis() - it.first < TTL_MS } == true
+        return !fresh && db.epgKey(channel) == null
+    }
 
     /** Fetch the provider's listing for [channel] in the background, then call [onDone] on the caller's dispatcher. */
     fun request(scope: CoroutineScope, channel: Channel, onDone: () -> Unit) {

@@ -63,7 +63,7 @@ object EpisodeCache {
 
     fun save(context: Context, seriesId: String, episodes: List<Episode>) {
         try {
-            val root = JSONObject()
+            val root = JSONObject().put(FETCHED, System.currentTimeMillis())
             episodes.forEach { e ->
                 root.put(e.id, JSONObject().put("p", e.plot).put("i", e.image).put("d", e.duration).put("r", e.rating))
             }
@@ -83,6 +83,15 @@ object EpisodeCache {
             }
         }
     } catch (_: Exception) { null }
+
+    /** True when the list was downloaded a while ago (or by a version that did not note when): new episodes may be out. */
+    fun isStale(context: Context, seriesId: String): Boolean = try {
+        val root = JSONObject(java.util.zip.GZIPInputStream(file(context, seriesId).inputStream()).use { String(it.readBytes()) })
+        System.currentTimeMillis() - root.optLong(FETCHED) > REFRESH_MS
+    } catch (_: Exception) { true }
+
+    private const val FETCHED = "_fetched"
+    private const val REFRESH_MS = 12 * 3_600_000L
 
     fun prune(context: Context) {
         val cutoff = System.currentTimeMillis() - 30L * 24 * 3_600_000

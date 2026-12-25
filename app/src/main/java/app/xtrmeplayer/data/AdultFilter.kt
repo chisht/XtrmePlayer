@@ -192,6 +192,14 @@ class AppPrefs(context: Context) {
         get() = if (revealingHidden) emptySet() else storedHiddenGroups
         set(value) { storedHiddenGroups = value }
 
+    /** [list] without the hidden channels and the channels of hidden groups. */
+    fun visibleChannels(list: List<Channel>): List<Channel> {
+        val channels = hiddenChannels
+        val groups = hiddenGroups
+        if (channels.isEmpty() && groups.isEmpty()) return list
+        return list.filterNot { it.id in channels || groupKey("live", it.categoryId) in groups }
+    }
+
     /** Earlier searches, newest first, kept separately for each kind of search ("all" and "guide"). */
     fun searches(kind: String): List<String> = prefs.getString("search_$kind", "")!!.split('\n').filter { it.isNotBlank() }
 

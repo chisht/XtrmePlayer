@@ -39,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
+          VERSION=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging XtrmePlayer.apk | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
           COMMIT=$(git rev-parse --short HEAD)
           gh release view latest >/dev/null 2>&1 || gh release create latest XtrmePlayer.apk \
             --title "XtrmePlayer latest test build" --prerelease \

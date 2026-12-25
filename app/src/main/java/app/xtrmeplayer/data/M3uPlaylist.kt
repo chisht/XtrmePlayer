@@ -33,7 +33,7 @@ object M3uParser {
                         epg = (attrs["url-tvg"] ?: attrs["x-tvg-url"] ?: attrs["tvg-url"] ?: "").substringBefore(',').trim()
                     }
                     line.startsWith("#EXTINF", ignoreCase = true) -> {
-                        val comma = line.lastIndexOf(',')
+                        val comma = titleComma(line)
                         pending = attributes(if (comma > 0) line.substring(0, comma) else line)
                         name = if (comma > 0) line.substring(comma + 1).trim() else ""
                         group = pending["group-title"].orEmpty()
@@ -53,6 +53,13 @@ object M3uParser {
             }
         }
         return M3uPlaylist(entries, epg)
+    }
+
+    /** The comma before the title: the first one outside quotes, since both titles ("News, Weather") and group names can hold commas. */
+    private fun titleComma(line: String): Int {
+        var quoted = false
+        line.forEachIndexed { i, c -> if (c == '"') quoted = !quoted else if (c == ',' && !quoted) return i }
+        return line.lastIndexOf(',') // a stray quote
     }
 
     private fun attributes(text: String): Map<String, String> =

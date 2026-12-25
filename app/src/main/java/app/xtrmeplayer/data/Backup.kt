@@ -11,11 +11,14 @@ import org.json.JSONObject
 object Backup {
     private val secret = Regex("secret|password|token|client|credential|auth", RegexOption.IGNORE_CASE)
 
+    /** The connection test is remembered under "server|username", which is part of a login. */
+    private fun isPrivate(key: String) = key == "conn_test_key" || secret.containsMatchIn(key)
+
     fun export(context: Context): String {
         val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         val values = JSONObject()
         for ((key, value) in prefs.all) {
-            if (secret.containsMatchIn(key) || value == null) continue
+            if (isPrivate(key) || value == null) continue
             val entry = JSONObject()
             when (value) {
                 is Boolean -> entry.put("t", "b").put("v", value)
@@ -44,7 +47,7 @@ object Backup {
         val values = root.optJSONObject("prefs") ?: JSONObject()
         var count = 0
         for (key in values.keys()) {
-            if (secret.containsMatchIn(key)) continue
+            if (isPrivate(key)) continue
             val entry = values.optJSONObject(key) ?: continue
             when (entry.optString("t")) {
                 "b" -> edit.putBoolean(key, entry.getBoolean("v"))

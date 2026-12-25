@@ -61,9 +61,9 @@ class DetailsActivity : ThemedActivity() {
         lifecycleScope.launch {
             val cached = withContext(Dispatchers.IO) { DetailsCache.load(this@DetailsActivity, kind, id) }
             if (cached != null) show(cached)
-            else try {
+            else if (!withContext(Dispatchers.IO) { CredentialStore(this@DetailsActivity).load().isPlaylist }) try { // a playlist has no details to ask for
                 val fetched = withContext(Dispatchers.IO) { XtreamClient(CredentialStore(this@DetailsActivity).load()).details(kind, id) }
-                DetailsCache.save(this@DetailsActivity, kind, id, fetched)
+                if (fetched != MediaDetails()) DetailsCache.save(this@DetailsActivity, kind, id, fetched) // an empty answer is asked for again next time
                 show(fetched)
             } catch (_: Exception) { /* the page still works without them */ }
         }

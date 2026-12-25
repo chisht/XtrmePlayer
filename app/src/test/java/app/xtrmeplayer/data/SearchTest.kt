@@ -22,7 +22,7 @@ class SearchTest {
 
     @Before fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.deleteDatabase("player.db")
+        PlayerDb.delete(context, "player.db")
         db = PlayerDb.get(context)
         db.replaceCatalogue(
             listOf(Category("1", "News", 0), Category("2", "Night", 1, adult = true)), listOf(Category("10", "Action", 0)), emptyList(),
@@ -37,7 +37,7 @@ class SearchTest {
         )
     }
 
-    @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
+    @After fun tearDown() { db.close(); PlayerDb.delete(context, "player.db") }
 
     @Test fun findsChannelsAndHidesAdultOnes() {
         assertEquals(listOf("10", "11"), db.searchChannels("news", hideAdult = true).map { it.id })
@@ -89,5 +89,19 @@ class SearchTest {
         assertEquals(15, prefs.searches("all").size)
         prefs.clearSearches("all")
         assertEquals(emptyList<String>(), prefs.searches("all"))
+    }
+
+    @Test fun whatIsOnNowIsFoundHoweverManyProgrammesAlreadyEnded() {
+        val now = System.currentTimeMillis()
+        val hour = 3_600_000L
+        db.writableDatabase.let { w ->
+            fun insert(start: Long, stop: Long) = w.execSQL("INSERT INTO programmes(channel,start,stop,title,description) VALUES('bbc',?,?,'News','')", arrayOf<Any>(start, stop))
+            for (i in 1..500) insert(now - (i + 1) * hour / 4, now - i * hour / 4)
+            insert(now - 60_000, now + hour)
+        }
+        assertEquals(1, db.programmesMatching("news", now).size)
+        val ended = db.programmesEnded("news", now - 7 * 24 * hour, now, limit = 10)
+        assertEquals(10, ended.size)
+        assertEquals("the latest first", now - hour / 4, ended.first().stop)
     }
 }

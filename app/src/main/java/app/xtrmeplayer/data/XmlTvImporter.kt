@@ -109,7 +109,7 @@ class XmlTvImporter(private val db: PlayerDb) {
                     } else if (parser.name == "programme") {
                         if (channel.isNotEmpty() && start > 0) {
                             if (stop <= start) stop = start + 30 * 60_000L
-                            if (stop >= now - KEEP_PAST_MS && start <= horizon && (!filtering || channel in accepted)) {
+                            if (stop >= now - KEEP_PAST_MS && start <= horizon && (!filtering || channel in accepted || wantedIds?.contains(channel) == true)) {
                                 insert.bindString(1, channel); insert.bindLong(2, start); insert.bindLong(3, stop)
                                 insert.bindString(4, title); insert.bindString(5, description)
                                 insert.executeInsert()
@@ -147,6 +147,8 @@ class XmlTvImporter(private val db: PlayerDb) {
             commit()
         } catch (e: XtreamException) {
             throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // the update was stopped, the guide is not at fault
         } catch (e: Exception) {
             throw XtreamException("EPG download or parsing failed: ${e.message ?: e.javaClass.simpleName}", e)
         } finally {

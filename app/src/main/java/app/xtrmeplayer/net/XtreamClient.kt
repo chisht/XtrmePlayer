@@ -79,9 +79,14 @@ class XtreamClient(
         }.sortedBy { it.start }
     }
 
+    /**
+     * Listing texts are normally Base64, but some panels send them plain. The lenient (MIME) decoder skips characters that
+     * are not Base64, which turned "Evening News" into garbage, so only real Base64 holding valid UTF-8 is decoded.
+     */
     private fun decodeText(value: String): String = try {
-        String(java.util.Base64.getMimeDecoder().decode(value), Charsets.UTF_8).trim()
-    } catch (_: IllegalArgumentException) { value.trim() }
+        val bytes = java.util.Base64.getDecoder().decode(value.filterNot { it == '\n' || it == '\r' }.trim())
+        Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString().trim() // reports invalid UTF-8 instead of replacing it
+    } catch (_: IllegalArgumentException) { value.trim() } catch (_: java.nio.charset.CharacterCodingException) { value.trim() }
 
     /** Plot, cast, trailer and so on for a movie ("movies") or a series ("series"). Fields the provider leaves out stay empty. */
     suspend fun details(kind: String, id: String): app.xtrmeplayer.data.MediaDetails {
@@ -107,10 +112,15 @@ class XtreamClient(
 
     suspend fun seriesInfo(seriesId: String): List<Episode> {
         val root = requestObject("get_series_info", mapOf("series_id" to seriesId))
-        val seasons = root["episodes"] as? JsonObject ?: return emptyList()
+        // Normally an object keyed by season number. PHP writes it as a plain array when the keys happen to run 0, 1, 2...
+        // (a series with specials); some panels send one flat list of episodes. The season then comes from the episode itself.
+        val seasons: List<Pair<String, List<JsonElement>>> = when (val all = root["episodes"]) {
+            is JsonObject -> all.map { (key, value) -> key to value.asArray() }
+            is JsonArray -> all.mapIndexed { index, value -> if (value is JsonObject && "id" in value) "" to listOf(value) else index.toString() to value.asArray() }
+            else -> return emptyList()
+        }
         val result = mutableListOf<Episode>()
-        for ((seasonKey, value) in seasons) {
-            val episodes = value.asArray()
+        for ((seasonKey, episodes) in seasons) {
             for (entry in episodes) {
                 val item = entry as? JsonObject ?: continue
                 val info = item["info"] as? JsonObject
@@ -328,17 +338,23 @@ class XtreamClient(
             return String(data, Charsets.UTF_8).trimStart('\uFEFF').trim()
         }
 
-        fun defaultHttp() = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
+        // One client for the whole app: a client is made for every channel change, and each used to bring its own threads and connections.
+        private val sharedHttp by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(30, TimeUnit.SECONDS)
+                .readTimeout(120, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .build()
+        }
+
+        fun defaultHttp(): OkHttpClient = sharedHttp
 
         fun normalizeServer(value: String): HttpUrl {
             var raw = value.trim()
             if (raw.isBlank()) throw XtreamException("Enter your provider server URL")
             if (!raw.contains("://")) raw = "http://$raw"
+            raw = raw.substringBefore('?').substringBefore('#') // a whole pasted link: .../get.php?username=...&password=...
             for (suffix in listOf("/player_api.php", "/get.php", "/xmltv.php", "/panel_api.php")) {
                 if (raw.endsWith(suffix, ignoreCase = true)) raw = raw.dropLast(suffix.length)
             }

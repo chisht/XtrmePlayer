@@ -12,6 +12,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -48,7 +51,7 @@ class FakeProviderSyncTest {
 
     @Before fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.deleteDatabase("player.db")
+        PlayerDb.delete(context, "player.db")
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -71,7 +74,7 @@ class FakeProviderSyncTest {
         CredentialStore(context).save(Credentials("http://${server.hostName}:${server.port}", "u", "p@ss", "Test/1.0"))
     }
 
-    @After fun tearDown() { server.shutdown(); PlayerDb.get(context).close(); context.deleteDatabase("player.db") }
+    @After fun tearDown() { server.shutdown(); PlayerDb.get(context).close(); PlayerDb.delete(context, "player.db") }
 
     private fun sync() = runBlocking { SyncManager(context).refresh() }
 
@@ -152,5 +155,35 @@ class FakeProviderSyncTest {
         assertEquals(listOf("555", "556"), db.media("movies", "10", hideAdult = true).map { it.id })
         assertEquals(listOf("77"), db.media("series", "*", hideAdult = true).map { it.id })
         assertEquals("", db.meta("sync_warnings"))
+    }
+
+    @Test fun aListThatFailsLaterKeepsWhatWasStored() {
+        sync()
+        val db = PlayerDb.get(context)
+        val before = db.media("movies").map { it.id }
+        assertTrue(before.isNotEmpty())
+        failMovies = true
+        sync()
+        assertEquals(before, db.media("movies").map { it.id })
+        assertEquals(listOf("555", "556"), db.media("movies", hideAdult = true).map { it.id })
+        assertTrue(db.categories("vod").isNotEmpty())
+        assertEquals(7, db.channels().size)
+    }
+
+    @Test fun aCancelledUpdateStopsAndChangesNothing() {
+        sync()
+        val db = PlayerDb.get(context)
+        val movies = db.media("movies").size
+        val series = db.media("series").size
+        runBlocking {
+            val job = launch(Dispatchers.IO) {
+                val self = coroutineContext[Job]!!
+                SyncManager(context).refresh(progress = { if (it.text.contains("movies")) self.cancel() })
+            }
+            job.join()
+            assertTrue(job.isCancelled)
+        }
+        assertEquals(movies, db.media("movies").size)
+        assertEquals(series, db.media("series").size)
     }
 }

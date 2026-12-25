@@ -62,24 +62,29 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         db.execSQL("CREATE INDEX episodes_series ON episodes(series_id,season,number)")
     }
 
+    /** Replaces the lists. A null list is one that could not be downloaded this time: what is stored stays. */
     fun replaceCatalogue(
-        liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
-        channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
+        liveCategories: List<Category>, vodCategories: List<Category>?, seriesCategories: List<Category>?,
+        channels: List<Channel>, movies: List<MediaItem>?, series: List<MediaItem>?,
     ) = synchronized(writeLock) {
         replaceCatalogueLocked(liveCategories, vodCategories, seriesCategories, channels, movies, series)
     }
 
     private fun replaceCatalogueLocked(
-        liveCategories: List<Category>, vodCategories: List<Category>, seriesCategories: List<Category>,
-        channels: List<Channel>, movies: List<MediaItem>, series: List<MediaItem>,
+        liveCategories: List<Category>, vodCategories: List<Category>?, seriesCategories: List<Category>?,
+        channels: List<Channel>, movies: List<MediaItem>?, series: List<MediaItem>?,
     ) {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            listOf("categories", "channels", "movies", "series").forEach { db.delete(it, null, null) }
-            insertCategories(db, "live", liveCategories)
-            insertCategories(db, "vod", vodCategories)
-            insertCategories(db, "series", seriesCategories)
+            db.delete("channels", null, null)
+            if (movies != null) db.delete("movies", null, null)
+            if (series != null) db.delete("series", null, null)
+            for ((kind, items) in listOf("live" to liveCategories, "vod" to vodCategories, "series" to seriesCategories)) {
+                if (items == null) continue
+                db.delete("categories", "kind=?", arrayOf(kind))
+                insertCategories(db, kind, items)
+            }
             channels.forEach { channel ->
                 db.insertWithOnConflict("channels", null, ContentValues().apply {
                     put("id", channel.id); put("num", channel.number); put("name", channel.name)
@@ -88,8 +93,8 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
                     put("archive", channel.archive); put("archive_days", channel.archiveDays); put("adult", channel.adult)
                 }, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            movies.forEach { insertMedia(db, "movies", it) }
-            series.forEach { insertMedia(db, "series", it) }
+            movies?.forEach { insertMedia(db, "movies", it) }
+            series?.forEach { insertMedia(db, "series", it) }
             putMeta(db, "last_sync", System.currentTimeMillis().toString())
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -288,6 +293,15 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         ).use { cursor -> cursor.map { it.programme() } }
     }
 
+    /** Programmes whose title contains [q] that ended between [from] and [now], the latest first: the candidates for a replay. */
+    fun programmesEnded(q: String, from: Long, now: Long, limit: Int = 400): List<Programme> {
+        if (q.isBlank()) return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT channel,start,stop,title,description FROM programmes WHERE title LIKE ? ESCAPE '\\' AND stop>? AND stop<=? ORDER BY start DESC LIMIT ?",
+            arrayOf(containing(q), from.toString(), now.toString(), limit.toString()),
+        ).use { cursor -> cursor.map { it.programme() } }
+    }
+
     /** The normalised display names the XMLTV file gave this guide channel (used to find channels without a guide id). */
     fun epgNamesFor(channelKey: String): List<String> = readableDatabase.rawQuery(
         "SELECT name FROM epg_names WHERE channel=?", arrayOf(channelKey.lowercase()),
@@ -401,15 +415,26 @@ class PlayerDb private constructor(context: Context, val fileName: String) : SQL
         const val WATCH_SCHEMA = "CREATE TABLE IF NOT EXISTS watch(key TEXT PRIMARY KEY,title TEXT,position_ms INTEGER,duration_ms INTEGER,watched INTEGER DEFAULT 0,updated INTEGER,series_id TEXT DEFAULT '')"
         const val MEDIA_LIST_LIMIT = 50_000
         @Volatile private var instance: PlayerDb? = null
+        // One helper per file for the life of the app. A background update can still be writing to a provider's file after
+        // switching away and back; a second helper on the same file would run into "database is locked".
+        private val open = HashMap<String, PlayerDb>()
         /** The database in use right now, if any (for code that has no context at hand). */
         fun current(): PlayerDb? = instance
         /** The database of the active provider; each provider has its own file. Switching provider switches the file. */
         fun get(context: Context): PlayerDb {
             val file = ProviderState.dbFile(context)
             instance?.takeIf { it.fileName == file }?.let { return it }
-            return synchronized(this) {
-                instance?.takeIf { it.fileName == file } ?: PlayerDb(context.applicationContext, file).also { instance = it }
-            }
+            return get(context, file).also { instance = it }
+        }
+
+        /** The database in [file], whichever provider is active. */
+        fun get(context: Context, file: String): PlayerDb = synchronized(open) { open.getOrPut(file) { PlayerDb(context.applicationContext, file) } }
+
+        /** Deletes a removed provider's database. */
+        fun delete(context: Context, file: String) {
+            synchronized(open) { open.remove(file) }?.close()
+            if (instance?.fileName == file) instance = null
+            context.applicationContext.deleteDatabase(file)
         }
 
         const val EPG_NAMES_SCHEMA = "(name TEXT PRIMARY KEY,channel TEXT)"
