@@ -20,8 +20,8 @@ class XmlTvImporterTest {
     private val now = 1704110400000L
     private lateinit var context: Context
 
-    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); context.deleteDatabase("player.db") }
-    @After fun tearDown() { PlayerDb.get(context).close(); context.deleteDatabase("player.db") }
+    @Before fun setUp() { context = ApplicationProvider.getApplicationContext(); PlayerDb.delete(context, "player.db") }
+    @After fun tearDown() { PlayerDb.get(context).close(); PlayerDb.delete(context, "player.db") }
 
     @Test fun importsGzipAndKeepsNowNextFast() {
         val xml = """<?xml version="1.0" encoding="UTF-8"?><tv>

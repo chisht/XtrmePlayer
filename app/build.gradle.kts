@@ -15,7 +15,9 @@ android {
         // Every CI build gets its own number and the commit it was built from, so Settings shows which build is installed.
         val ciRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
         val ciSha = System.getenv("GITHUB_SHA")?.take(7)
-        versionCode = if (ciRun != null) 1000 + ciRun else 3
+        // The code only ever goes up, whichever workflow built it (their run numbers are separate, and Android refuses to
+        // install a lower one over a higher one): minutes since the start of 2025, above every code used before.
+        versionCode = if (ciRun != null) ((System.currentTimeMillis() / 1000 - 1_735_689_600L) / 60).toInt() else 3
         versionName = if (ciRun != null && ciSha != null) "0.3.$ciRun ($ciSha)" else "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -29,10 +31,22 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // A private key for published builds, given by the environment and never stored in the project (see the README).
+        System.getenv("XTRME_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { path ->
+            create("private") {
+                storeFile = file(path)
+                storePassword = System.getenv("XTRME_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("XTRME_KEY_ALIAS")
+                keyPassword = System.getenv("XTRME_KEY_PASSWORD") ?: System.getenv("XTRME_KEYSTORE_PASSWORD")
+            }
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Without a private key: the same public key as before, so it still installs over earlier builds. Either way,
+            // unlike a debug build, a computer connected to the TV cannot read the saved login out of it.
+            signingConfig = signingConfigs.findByName("private") ?: signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -42,7 +56,11 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { viewBinding = true }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        // Robolectric downloads its Android images itself; from the same place as everything else (see settings.gradle.kts).
+        unitTests.all { it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") }
+    }
 }
 
 dependencies {

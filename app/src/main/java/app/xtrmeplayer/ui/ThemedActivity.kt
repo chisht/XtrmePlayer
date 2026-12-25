@@ -39,7 +39,19 @@ open class ThemedActivity : AppCompatActivity() {
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         withoutItemAnimations(window.decorView) // the screen's views exist by now
+        // On a phone the status and navigation bars, a camera cut-out and the keyboard lie over the screen: stay clear of them. A TV has none.
+        val content = findViewById<android.view.View>(android.R.id.content)
+        if (!fullBleed) androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
+            val types = androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                androidx.core.view.WindowInsetsCompat.Type.ime()
+            val i = insets.getInsets(types)
+            v.setPadding(i.left, i.top, i.right, i.bottom)
+            insets
+        }
     }
+
+    /** True for a screen that draws under the system bars (the full-screen player). */
+    protected open val fullBleed: Boolean get() = false
 
     /**
      * No add/remove animation on any list. The row highlight (see scaleOnFocus) animates the same row, and a focus change
@@ -51,6 +63,10 @@ open class ThemedActivity : AppCompatActivity() {
         else if (view is android.view.ViewGroup) for (i in 0 until view.childCount) withoutItemAnimations(view.getChildAt(i))
     }
 }
+
+/** Phones and tablets, as opposed to a TV with a remote. */
+val Context.hasTouch: Boolean get() = packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN) &&
+    !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)
 
 /** A colour of the current skin, e.g. context.themeColor(R.attr.xpAccent). */
 fun Context.themeColor(@AttrRes attr: Int): Int {

@@ -3,7 +3,8 @@ package app.xtrmeplayer.data
 import java.io.InputStream
 import java.security.MessageDigest
 
-data class M3uEntry(val name: String, val url: String, val logo: String, val tvgId: String, val group: String, val number: Int)
+data class M3uEntry(val name: String, val url: String, val logo: String, val tvgId: String, val group: String, val number: Int,
+    /** Request headers the playlist asks for, as "User-Agent=...&Referer=...". */ val headers: String = "")
 data class M3uPlaylist(val entries: List<M3uEntry>, val epgUrl: String)
 
 /** What the playlist becomes in the app: groups, channels, movies, and the link of every one of them. */
@@ -11,6 +12,24 @@ data class PlaylistCatalogue(
     val liveCategories: List<Category>, val vodCategories: List<Category>,
     val channels: List<Channel>, val movies: List<MediaItem>, val urls: Map<String, String>,
 )
+
+/** A link with the request headers it needs, written the way playlists do: http://...|User-Agent=...&Referer=... */
+object StreamAddress {
+    fun encode(headers: Map<String, String>) = headers.entries.joinToString("&") { (k, v) -> "$k=" + java.net.URLEncoder.encode(v, "UTF-8") }
+
+    fun split(address: String): Pair<String, Map<String, String>> {
+        val at = address.indexOf('|')
+        if (at < 0) return address to emptyMap()
+        val headers = address.substring(at + 1).split('&').mapNotNull { part ->
+            val name = part.substringBefore('=', "").trim()
+            val raw = part.substringAfter('=').trim()
+            val value = try { if ('%' in raw || ('+' in raw && ' ' !in raw)) java.net.URLDecoder.decode(raw, "UTF-8") else raw } catch (_: IllegalArgumentException) { raw }
+            // Only what is safe to put in a request: a stray character would make the request itself fail.
+            if (name.isEmpty() || name.any { !(it.isLetterOrDigit() || it == '-') || it.code > 126 } || value.any { it.code !in 32..126 }) null else name to value
+        }.toMap()
+        return address.substring(0, at).trim() to headers
+    }
+}
 
 object M3uParser {
     private val attribute = Regex("""([A-Za-z0-9_.-]+)="([^"]*)"""")
@@ -23,6 +42,7 @@ object M3uParser {
         var pending: Map<String, String>? = null
         var name = ""
         var group = ""
+        val headers = LinkedHashMap<String, String>()
         input.bufferedReader(Charsets.UTF_8).useLines { lines ->
             for (raw in lines) {
                 val line = raw.trim().trimStart('\uFEFF')
@@ -33,26 +53,40 @@ object M3uParser {
                         epg = (attrs["url-tvg"] ?: attrs["x-tvg-url"] ?: attrs["tvg-url"] ?: "").substringBefore(',').trim()
                     }
                     line.startsWith("#EXTINF", ignoreCase = true) -> {
-                        val comma = line.lastIndexOf(',')
+                        val comma = titleComma(line)
                         pending = attributes(if (comma > 0) line.substring(0, comma) else line)
                         name = if (comma > 0) line.substring(comma + 1).trim() else ""
                         group = pending["group-title"].orEmpty()
                     }
                     line.startsWith("#EXTGRP:", ignoreCase = true) -> if (group.isBlank()) group = line.substringAfter(':').trim()
+                    line.startsWith("#EXTVLCOPT:", ignoreCase = true) -> {
+                        val option = line.substringAfter(':')
+                        when (option.substringBefore('=').trim().lowercase()) {
+                            "http-user-agent" -> headers["User-Agent"] = option.substringAfter('=').trim()
+                            "http-referrer", "http-referer" -> headers["Referer"] = option.substringAfter('=').trim()
+                        }
+                    }
                     line.startsWith("#") -> {}
                     else -> {
                         val attrs = pending
                         if (attrs != null) {
                             val title = name.ifBlank { attrs["tvg-name"].orEmpty() }.ifBlank { line }
                             entries += M3uEntry(title, line, attrs["tvg-logo"].orEmpty(), attrs["tvg-id"].orEmpty(),
-                                group, attrs["tvg-chno"]?.toIntOrNull() ?: 0)
+                                group, attrs["tvg-chno"]?.toIntOrNull() ?: 0, StreamAddress.encode(headers))
                         }
-                        pending = null; name = ""; group = ""
+                        pending = null; name = ""; group = ""; headers.clear()
                     }
                 }
             }
         }
         return M3uPlaylist(entries, epg)
+    }
+
+    /** The comma before the title: the first one outside quotes, since both titles ("News, Weather") and group names can hold commas. */
+    private fun titleComma(line: String): Int {
+        var quoted = false
+        line.forEachIndexed { i, c -> if (c == '"') quoted = !quoted else if (c == ',' && !quoted) return i }
+        return line.lastIndexOf(',') // a stray quote
     }
 
     private fun attributes(text: String): Map<String, String> =
@@ -73,7 +107,7 @@ object M3uParser {
         playlist.entries.forEach { e ->
             val id = idFor(e.url)
             if (urls.containsKey(id)) return@forEach
-            urls[id] = e.url
+            urls[id] = if (e.headers.isBlank() || '|' in e.url) e.url else "${e.url}|${e.headers}" // the id stays that of the plain link
             val groupName = e.group.ifBlank { "Other" }
             if (isMovie(e)) {
                 val category = vodGroups.getOrPut(groupName) { Category("V${vodGroups.size}", groupName, vodGroups.size) }

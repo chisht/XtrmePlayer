@@ -25,6 +25,7 @@ object CrashLog {
         }
     }
 
+    @Synchronized
     fun note(context: Context, title: String, error: Throwable? = null) {
         try {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())

@@ -27,12 +27,12 @@ class XmlTvFilterTest {
 
     @Before fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.deleteDatabase("player.db")
+        PlayerDb.delete(context, "player.db")
         db = PlayerDb.get(context)
         // An import keeps what already aired from the table it replaces, so every test starts from an empty guide.
         db.writableDatabase.execSQL("DELETE FROM programmes")
     }
-    @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
+    @After fun tearDown() { db.close(); PlayerDb.delete(context, "player.db") }
 
     @Test fun keepsOnlyProgrammesForChannelsTheUserHas() {
         val xml = """<tv>

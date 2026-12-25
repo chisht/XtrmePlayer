@@ -93,10 +93,50 @@ class SettingsActivity : ThemedActivity() {
         }
         val prefs = AppPrefs(this)
         binding.hideAdult.isChecked = prefs.hideAdult
-        binding.hideAdult.setOnCheckedChangeListener { _, checked ->
-            prefs.hideAdult = checked
-            if (checked) Thread { app.xtrmeplayer.data.WatchNext.purgeAdult(applicationContext) }.start()
+        fun listenHideAdult() {
+            binding.hideAdult.setOnCheckedChangeListener { _, checked ->
+                fun set(value: Boolean) {
+                    binding.hideAdult.setOnCheckedChangeListener(null)
+                    binding.hideAdult.isChecked = value
+                    prefs.hideAdult = value
+                    listenHideAdult()
+                }
+                if (checked) {
+                    prefs.hideAdult = true
+                    Thread { app.xtrmeplayer.data.WatchNext.purgeAdult(applicationContext) }.start()
+                } else { set(true); requirePin { set(false) } } // stays on until the PIN is right
+            }
         }
+        listenHideAdult()
+        fun showPin() { binding.pinButton.text = "Parental PIN: " + if (app.xtrmeplayer.data.ParentalPin(this).isSet) "on (asked before showing adult or hidden groups)" else "off" }
+        showPin()
+        binding.pinButton.scaleOnFocus(1.05f)
+        binding.pinButton.setOnClickListener { managePin { showPin() } }
+        val formats = listOf("auto" to "Automatic (MPEG-TS, HLS when a channel fails)", "ts" to "Always MPEG-TS", "hls" to "Always HLS")
+        fun showFormat() { binding.liveFormatButton.text = "Live channel format: " + formats.first { it.first == prefs.liveFormat }.second.substringBefore(" (") }
+        showFormat()
+        binding.liveFormatButton.scaleOnFocus(1.05f)
+        binding.liveFormatButton.visibility = if (credentials.isPlaylist) View.GONE else View.VISIBLE
+        binding.liveFormatButton.setOnClickListener {
+            choose("Live channel format", formats.map { it.second }, formats.indexOfFirst { it.first == prefs.liveFormat }) { prefs.liveFormat = formats[it].first; showFormat() }
+        }
+        binding.autoplaySwitch.isChecked = prefs.autoplayNext
+        binding.autoplaySwitch.setOnCheckedChangeListener { _, checked -> prefs.autoplayNext = checked }
+        binding.pipSwitch.visibility = if (hasTouch) View.VISIBLE else View.GONE
+        binding.pipSwitch.isChecked = prefs.pictureInPicture
+        binding.pipSwitch.setOnCheckedChangeListener { _, checked -> prefs.pictureInPicture = checked }
+        fun showTmdb() { binding.tmdbButton.text = "TMDB API key: " + if (prefs.tmdbKey.isBlank()) "not set" else "set" }
+        showTmdb()
+        binding.tmdbButton.scaleOnFocus(1.05f)
+        binding.tmdbButton.setOnClickListener {
+            val field = android.widget.EditText(this).apply { isSingleLine = true; hint = "API key or read access token"; setText(prefs.tmdbKey) }
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("TMDB API key").setView(field)
+                .setPositiveButton("Save") { _, _ -> prefs.tmdbKey = field.text.toString(); showTmdb() }
+                .setNeutralButton("Remove") { _, _ -> prefs.tmdbKey = ""; showTmdb() }
+                .setNegativeButton("Cancel", null).show()
+        }
+        binding.appUpdate.scaleOnFocus(1.05f)
+        binding.appUpdate.setOnClickListener { checkForUpdate() }
         binding.previewSwitch.isChecked = prefs.previewOnFocus
         binding.previewSwitch.setOnCheckedChangeListener { _, checked -> prefs.previewOnFocus = checked; showPreviewDelay(prefs) }
         binding.smoothSwitch.isChecked = prefs.smoothTransition
@@ -126,8 +166,9 @@ class SettingsActivity : ThemedActivity() {
         binding.backupExport.setOnClickListener { try { exportFile.launch("xtrmeplayer-backup.json") } catch (_: Exception) { exportToDownloads() } }
         binding.backupImport.scaleOnFocus(1.05f)
         binding.backupImport.setOnClickListener {
-            try { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
-            catch (_: Exception) { Toast.makeText(this, "This TV has no file picker, so a backup cannot be chosen here", Toast.LENGTH_LONG).show() }
+            // A backup can hold "show adult groups", so it needs the PIN too.
+            requirePin { try { importFile.launch(arrayOf("application/json", "text/plain", "*/*")) }
+            catch (_: Exception) { Toast.makeText(this, "This TV has no file picker, so a backup cannot be chosen here", Toast.LENGTH_LONG).show() } }
         }
         binding.pictureButton.scaleOnFocus(1.05f)
         val pictures = listOf("fit" to "Fit (all of the picture)", "zoom" to "Zoom (fill the screen, crop the edges)", "stretch" to "Stretch (fill, distort)")
@@ -161,6 +202,7 @@ class SettingsActivity : ThemedActivity() {
             val before = store.load()
             val after = before.copy(server = binding.server.text.toString(), username = binding.username.text.toString(), password = binding.password.text.toString(), userAgent = binding.userAgent.text.toString(), epgUrl = if (before.isPlaylist) binding.epgUrl.text.toString().trim() else before.epgUrl)
             store.save(after)
+            if (before.server.trim() != after.server.trim()) prefs.serverTimezone = "" // asked for again; catch-up times depend on it
             // A running update is only restarted when the login changed; otherwise pressing this must not throw away minutes of downloading.
             val loginChanged = before.server != after.server || before.username != after.username || before.password != after.password || before.userAgent != after.userAgent
             SyncWorker.schedule(this); SyncWorker.refreshNow(this, replace = loginChanged)
@@ -218,9 +260,9 @@ class SettingsActivity : ThemedActivity() {
         setupTrakt()
         if (credentials.configured) checkAccount()
         binding.unhide.scaleOnFocus(1.05f)
-        binding.unhide.setOnClickListener { startActivity(Intent(this, ManageGroupsActivity::class.java)) }
+        binding.unhide.setOnClickListener { requirePin { startActivity(Intent(this, ManageGroupsActivity::class.java)) } }
         binding.revealHidden.scaleOnFocus(1.05f)
-        binding.revealHidden.setOnClickListener { chooseReveal(this, prefs) { showHidden(prefs) } }
+        binding.revealHidden.setOnClickListener { requirePin { chooseReveal(this, prefs) { showHidden(prefs) } } }
         binding.advancedToggle.setOnClickListener {
             val open = binding.advancedBox.visibility != View.VISIBLE
             binding.advancedBox.visibility = if (open) View.VISIBLE else View.GONE
@@ -228,6 +270,47 @@ class SettingsActivity : ThemedActivity() {
         }
         binding.clearReport.setOnClickListener { CrashLog.clear(this); showReport() }
         binding.close.setOnClickListener { finish() }
+    }
+
+    private fun checkForUpdate() {
+        binding.appUpdate.isEnabled = false
+        binding.appUpdate.text = "Checking…"
+        fun done(message: String?) {
+            binding.appUpdate.isEnabled = true
+            binding.appUpdate.text = "Check for a new version of the app"
+            if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+        lifecycleScope.launch {
+            val release = try { withContext(Dispatchers.IO) { app.xtrmeplayer.data.AppUpdate.latest(XtreamClient.defaultHttp()) } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { done("Could not check: ${e.message}"); return@launch }
+            done(null)
+            if (release.code <= app.xtrmeplayer.data.AppUpdate.installedCode(this@SettingsActivity)) { done("You have the newest version"); return@launch }
+            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity).setTitle("Version ${release.name} is available")
+                .setMessage("Your settings and login stay as they are.")
+                .setPositiveButton("Download and install") { _, _ -> installUpdate(release) }.setNegativeButton("Not now", null).show()
+        }
+    }
+
+    private fun installUpdate(release: app.xtrmeplayer.data.Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Allow XtrmePlayer to install apps, then check again", Toast.LENGTH_LONG).show()
+            try { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName"))) }
+            catch (_: Exception) { startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) }
+            return
+        }
+        binding.appUpdate.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    app.xtrmeplayer.data.AppUpdate.download(this@SettingsActivity, XtreamClient.defaultHttp(), release) { percent -> runOnUiThread { binding.appUpdate.text = "Downloading… $percent%" } }
+                }
+                startActivity(app.xtrmeplayer.data.AppUpdate.installIntent(this@SettingsActivity, file))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(this@SettingsActivity, "Could not update: ${e.message}", Toast.LENGTH_LONG).show() }
+            binding.appUpdate.isEnabled = true
+            binding.appUpdate.text = "Check for a new version of the app"
+        }
     }
 
     /** Opens one stream for about a minute and watches whether the provider's connection count moves. */

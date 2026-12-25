@@ -42,8 +42,10 @@ class ProvidersActivity : ThemedActivity() {
         val active = ProviderState.activeId(this)
         rows.clear()
         store.all().forEach { p ->
-            val host = p.credentials.server.substringAfter("://").trimEnd('/')
-            rows += Row(p.name + if (p.id == active) "   \u00B7  in use" else "", "$host  \u00B7  ${p.credentials.username}", p)
+            // Only the host: a playlist link usually has the username and password in it.
+            val host = p.credentials.server.substringAfter("://").let { if (p.credentials.isPlaylist) it.substringBefore('/').substringBefore('?').substringAfterLast('@') else it.trimEnd('/') }
+            val login = if (p.credentials.isPlaylist) "playlist" else p.credentials.username
+            rows += Row(p.name + if (p.id == active) "   \u00B7  in use" else "", "$host  \u00B7  $login", p)
         }
         rows += Row("+  Add a provider", "Another account or server", null)
         binding.providerList.adapter?.notifyDataSetChanged()

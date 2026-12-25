@@ -17,7 +17,7 @@ class FavouritesTest {
     private lateinit var db: PlayerDb
 
     @Before fun setUp() {
-        context = ApplicationProvider.getApplicationContext(); context.deleteDatabase("player.db"); db = PlayerDb.get(context)
+        context = ApplicationProvider.getApplicationContext(); PlayerDb.delete(context, "player.db"); db = PlayerDb.get(context)
         db.replaceCatalogue(
             listOf(Category("1", "News", 0), Category("2", "Sport", 1)), emptyList(), emptyList(),
             listOf(Channel("10", 1, "News One", "", "", "1", 0), Channel("11", 2, "Sport One", "", "", "2", 1), Channel("12", 3, "News Two", "", "", "1", 2)),
@@ -26,7 +26,7 @@ class FavouritesTest {
         // The database is shared between tests in a run, and a catalogue refresh never touches favourites: start clean.
         db.writableDatabase.execSQL("DELETE FROM favourites")
     }
-    @After fun tearDown() { db.close(); context.deleteDatabase("player.db") }
+    @After fun tearDown() { db.close(); PlayerDb.delete(context, "player.db") }
 
     @Test fun theFavouritesGroupListsFavouritesFromEveryCategory() {
         db.toggleFavourite("10"); db.toggleFavourite("11")

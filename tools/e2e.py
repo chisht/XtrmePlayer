@@ -469,6 +469,17 @@ def run():
     time.sleep(6)
     check("OK on it again goes full screen with one stream open", root is not None and open_streams() == 1,
           "player: %s, open streams: %s" % (root is not None, open_streams()))
+    # Pausing live TV: the stream stays open while it is paused, and carries on without being asked for again.
+    asked = provider_log().count("/live/")
+    key(127)  # KEYCODE_MEDIA_PAUSE
+    time.sleep(12)
+    check("live TV stays connected while it is paused", open_streams() == 1, "open streams: %s" % open_streams())
+    key(126)  # KEYCODE_MEDIA_PLAY
+    time.sleep(5)
+    check("live TV carries on after a pause without starting over", provider_log().count("/live/") == asked and open_streams() == 1,
+          "requests before %d, after %d; open streams %s" % (asked, provider_log().count("/live/"), open_streams()))
+    brightness = video_brightness(screenshot("player-after-pause"))
+    check("video is on screen after the pause", brightness > 40, "mean luma %.1f" % brightness)
     leave_full_screen()
     time.sleep(2)
 

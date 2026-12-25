@@ -20,17 +20,23 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.xtrmeplayer.R
 import app.xtrmeplayer.data.CrashLog
+import app.xtrmeplayer.data.CredentialStore
 import app.xtrmeplayer.data.PlayerDb
 import app.xtrmeplayer.data.SyncManager
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        // Signed out: the periodic job can still fire once more, and there is nothing to update.
+        if (!CredentialStore(applicationContext).load().configured) return Result.success()
         return try {
             // Android 12+ can refuse a foreground service start; syncing quietly is still fine.
             try { setForeground(createForegroundInfo()) } catch (_: Exception) {}
             SyncManager(applicationContext).refresh(progress = { p -> setProgressAsync(workDataOf(KEY_STAGE to p.text, KEY_READY to p.catalogueReady)) })
             Result.success()
+        } catch (e: CancellationException) {
+            throw e // stopped or replaced by a newer update: not a failure to report
         } catch (e: Exception) {
             val message = e.message ?: e.javaClass.simpleName
             CrashLog.note(applicationContext, "Update failed (attempt ${runAttemptCount + 1})", e)

@@ -100,7 +100,7 @@ class GuideActivity : ThemedActivity(), GuideGridView.Listener {
     override fun onStop() {
         super.onStop()
         previewJob?.cancel()
-        mini.release() // free the connection whenever the guide is left
+        mini.stop() // free the connection whenever the guide is left
     }
 
     private fun currentGroup(): Category = groups.getOrElse(groupIndex) { Category("*", "", 0) }
@@ -176,14 +176,15 @@ class GuideActivity : ThemedActivity(), GuideGridView.Listener {
     /** Reload the group but keep the cursor on this channel. */
     private fun keepRow(channelId: String) { binding.grid.pendingSelect = channelId; loadGroup() }
 
+    private var loadJob: kotlinx.coroutines.Job? = null
+
     private fun loadGroup() {
         val group = currentGroup()
         binding.groupButton.text = "${group.name}  ▸"
-        lifecycleScope.launch {
+        loadJob?.cancel() // flicking through groups: the last one chosen wins, not the slowest to load
+        loadJob = lifecycleScope.launch {
             val channels = withContext(Dispatchers.IO) {
-                val hiddenChannels = prefs.hiddenChannels
-                val hiddenGroups = prefs.hiddenGroups
-                db.channels(group.id, group.id == "fav", hideAdult).filterNot { it.id in hiddenChannels || prefs.groupKey("live", it.categoryId) in hiddenGroups }
+                prefs.visibleChannels(db.channels(group.id, group.id == "fav", hideAdult))
             }
             binding.summary.text = "${channels.size} channels"
             binding.grid.setChannels(channels)

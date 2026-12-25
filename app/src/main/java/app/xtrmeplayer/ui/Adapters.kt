@@ -102,8 +102,18 @@ class ChannelAdapter(
         }
     }
 
+    /** Time has passed: show what is on now, without touching the rest of the rows (or the cursor). */
+    fun refreshProgrammes() = notifyItemRangeChanged(0, itemCount, PAYLOAD_NOW)
+
     override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.contains(PAYLOAD_EPG)) showProgramme(holder, epg.cachedNowNext(getItem(position)) ?: epg.nowNext(getItem(position))) else super.onBindViewHolder(holder, position, payloads)
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_NOW }) {
+            val item = getItem(position)
+            holder.job?.cancel()
+            holder.job = scope.launch {
+                val list = withContext(Dispatchers.IO) { epg.cachedNowNext(item) ?: epg.loadNowNext(item) }
+                if (holder.boundId == item.id) showProgramme(holder, list)
+            }
+        } else if (payloads.contains(PAYLOAD_EPG)) showProgramme(holder, epg.cachedNowNext(getItem(position)) ?: epg.nowNext(getItem(position))) else super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onViewRecycled(holder: Holder) {
@@ -132,7 +142,7 @@ class ChannelAdapter(
         var job: kotlinx.coroutines.Job? = null
         var boundId = ""
     }
-    private companion object { const val PAYLOAD_EPG = "epg" }
+    private companion object { const val PAYLOAD_EPG = "epg"; const val PAYLOAD_NOW = "now" }
 }
 
 /** Marks for the movies grid: a tick when watched, a play mark when partly watched. */

@@ -34,7 +34,7 @@ class HubActivity : ThemedActivity() {
         }
         binding.hubRefresh.scaleOnFocus(1.06f)
         binding.hubRefresh.setOnClickListener {
-            SyncWorker.refreshNow(this)
+            SyncWorker.refreshNow(this, replace = false) // an update that is already running carries on
             Toast.makeText(this, "Updating channels and guide. You can keep watching.", Toast.LENGTH_SHORT).show()
         }
         binding.hubSettings.scaleOnFocus(1.06f)
@@ -81,6 +81,7 @@ class HubActivity : ThemedActivity() {
 
     override fun onResume() {
         super.onResume()
+        SharedStream.release() // nothing plays on the main menu; a stream given back on the way here would be heard for seconds
         // The provider tile only exists when there is more than one provider to choose from.
         val providers = app.xtrmeplayer.data.CredentialStore(this).all()
         binding.hubProvider.visibility = if (providers.size > 1) View.VISIBLE else View.GONE

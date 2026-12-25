@@ -49,12 +49,16 @@ class ConnectionTest(private val client: XtreamClient) {
         var rose: Int? = null; var riseMs: Long? = null
         var fell: Int? = null; var fallMs: Long? = null
         coroutineScope {
-            val holder = launch(Dispatchers.IO) { hold(channelId) }
+            val call = client.httpClient.newCall(Request.Builder().url(client.liveUrl(channelId)).header("User-Agent", client.credentials.userAgent).build())
+            val holder = launch(Dispatchers.IO) { hold(call) }
             try {
                 onStatus("Waiting for the provider to count it (started at $base)…")
                 val (r, t) = poll(riseWaitMs, stepMs) { it >= base + 1 }
                 rose = r; riseMs = t
-            } finally { holder.cancel() }
+            } finally {
+                holder.cancel()
+                call.cancel() // a read that is blocked does not notice the coroutine being cancelled
+            }
             holder.join()
             if (riseMs != null) {
                 onStatus("Stream closed. Waiting for the count to drop…")
@@ -70,11 +74,7 @@ class ConnectionTest(private val client: XtreamClient) {
     }
 
     /** Hold a live stream open, reading it, until cancelled. */
-    private suspend fun hold(channelId: String) {
-        val request = Request.Builder().url(client.liveUrl(channelId)).header("User-Agent", client.credentials.userAgent).build()
-        val call = client.httpClient.newCall(request)
-        // A blocked read does not notice coroutine cancellation, so closing the stream has to cancel the call itself.
-        currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { call.cancel() }
+    private suspend fun hold(call: okhttp3.Call) {
         try {
             call.execute().use { response ->
                 val source = response.body?.source() ?: return

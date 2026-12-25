@@ -30,21 +30,37 @@ jobs:
           gradle-version: wrapper
           cache-read-only: false
       - name: Test, lint, and assemble
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          XTRME_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          XTRME_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          XTRME_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # Signed with the private key when its secrets are set, otherwise with the public one, as before.
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export XTRME_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          fi
+          ./gradlew testDebugUnitTest lintDebug assembleRelease --stacktrace
+          rm -f "$RUNNER_TEMP/release.keystore"
       - name: Verify the signed APK
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk XtrmePlayer.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          cp app/build/outputs/apk/release/app-release.apk XtrmePlayer.apk
       - name: Publish the stable direct-download release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
+          VERSION=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging XtrmePlayer.apk | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          CODE=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging XtrmePlayer.apk | sed -n "s/^package:.* versionCode='\([^']*\)'.*/\1/p")
+          test -n "$VERSION" && test -n "$CODE"
+          # What "Check for a new version" in the app reads.
+          printf '{"versionCode": %s, "versionName": "%s", "sha256": "%s"}\n' "$CODE" "$VERSION" "$(sha256sum XtrmePlayer.apk | cut -d' ' -f1)" > version.json
           COMMIT=$(git rev-parse --short HEAD)
           gh release view latest >/dev/null 2>&1 || gh release create latest XtrmePlayer.apk \
             --title "XtrmePlayer latest test build" --prerelease \
             --notes "Installable Android test build. See the README for setup and testing instructions."
-          gh release upload latest XtrmePlayer.apk --clobber
+          gh release upload latest XtrmePlayer.apk version.json --clobber
           gh release edit latest \
             --title "XtrmePlayer $VERSION — test build" \
             --notes "Signed Android 8.0+ test APK from commit $COMMIT. Download **XtrmePlayer.apk** directly in a browser or Downloader, allow installation from that app when Android asks, then install. No account is included. Tests and Android lint passed. See the README for setup and testing instructions."

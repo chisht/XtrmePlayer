@@ -192,6 +192,34 @@ class AppPrefs(context: Context) {
         get() = if (revealingHidden) emptySet() else storedHiddenGroups
         set(value) { storedHiddenGroups = value }
 
+    /** [list] without the hidden channels and the channels of hidden groups. */
+    fun visibleChannels(list: List<Channel>): List<Channel> {
+        val channels = hiddenChannels
+        val groups = hiddenGroups
+        if (channels.isEmpty() && groups.isEmpty()) return list
+        return list.filterNot { it.id in channels || groupKey("live", it.categoryId) in groups }
+    }
+
+    /** Format of live channels: "auto" (MPEG-TS, and HLS for a channel that will not play), "ts" or "hls". */
+    var liveFormat: String
+        get() = prefs.getString("live_format", "auto")!!
+        set(value) { prefs.edit().putString("live_format", value).apply() }
+
+    /** At the end of an episode, go on with the next one. */
+    var autoplayNext: Boolean
+        get() = prefs.getBoolean("autoplay_next", true)
+        set(value) { prefs.edit().putBoolean("autoplay_next", value).apply() }
+
+    /** Keep playing in a small window when the app is left (phones and tablets). */
+    var pictureInPicture: Boolean
+        get() = prefs.getBoolean("picture_in_picture", true)
+        set(value) { prefs.edit().putBoolean("picture_in_picture", value).apply() }
+
+    /** The user's own key for The Movie Database ("" when not used). */
+    var tmdbKey: String
+        get() = prefs.getString("tmdb_token", "")!!
+        set(value) { prefs.edit().putString("tmdb_token", value.trim()).apply() }
+
     /** Earlier searches, newest first, kept separately for each kind of search ("all" and "guide"). */
     fun searches(kind: String): List<String> = prefs.getString("search_$kind", "")!!.split('\n').filter { it.isNotBlank() }
 

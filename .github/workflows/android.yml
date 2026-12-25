@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       assemble_release:
-        description: "Also assemble the unsigned release APK"
+        description: "Also assemble the release APK"
         required: false
         type: boolean
         default: false
@@ -59,12 +59,12 @@ jobs:
       - name: Optional release APK
         if: inputs.assemble_release
         run: ./gradlew assembleRelease
-      - name: Upload unsigned release APK
+      - name: Upload release APK
         if: inputs.assemble_release
         uses: actions/upload-artifact@v4
         with:
-          name: XtrmePlayer-release-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          name: XtrmePlayer-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
   e2e:

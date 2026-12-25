@@ -12,6 +12,6 @@ class XtrmeApp : Application() {
         SyncWorker.createChannel(this)
         if (CredentialStore(this).load().configured) SyncWorker.schedule(this)
         // Publish the home-screen channel once so the app is listed under Customize channels.
-        Thread { try { app.xtrmeplayer.data.WatchNext.ensureChannel(this) } catch (_: Exception) {} }.start()
+        Thread { app.xtrmeplayer.net.PausableLiveSource.clean(cacheDir); try { app.xtrmeplayer.data.WatchNext.ensureChannel(this) } catch (_: Exception) {} }.start()
     }
 }

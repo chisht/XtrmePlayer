@@ -61,7 +61,8 @@ object WatchNext {
                 val index = episodes.indexOfFirst { it.id == id }
                 remove(context, "$provider:episode:$id")
                 if (finished) {
-                    // Done with this episode: offer the next one, from the start.
+                    // Done with this episode: offer the next one, from the start. (Not in the list: there is no telling what is next.)
+                    if (index < 0) return
                     val next = episodes.getOrNull(index + 1) ?: return
                     publish(context, "$provider:episode:${next.id}", TvContractCompat.WatchNextPrograms.TYPE_TV_EPISODE, WATCH_NEXT_NEXT,
                         "$show  S${next.season} E${next.number}  ${next.title}".trim(), series?.image.orEmpty(), 0, 0,

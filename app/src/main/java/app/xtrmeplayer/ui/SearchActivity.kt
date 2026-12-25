@@ -102,7 +102,7 @@ class SearchActivity : ThemedActivity() {
 
     override fun onStart() { super.onStart(); mini.resume() }
     override fun onResume() { super.onResume(); mini.adoptReturned() }
-    override fun onStop() { super.onStop(); previewJob?.cancel(); mini.release() }
+    override fun onStop() { super.onStop(); previewJob?.cancel(); mini.stop() }
     override fun onDestroy() { super.onDestroy(); mini.destroy() }
 
     /** A highlighted channel or programme plays in the preview window once the cursor has rested on it for a moment. */
@@ -265,8 +265,9 @@ class SearchActivity : ThemedActivity() {
         val onNow = mutableListOf<Row.Item>()
         val upcoming = mutableListOf<Row.Item>()
         val replays = mutableListOf<Row.Item>()
-        // Reach back far enough to find what already aired; only archive channels can replay it.
-        for (p in db.programmesMatching(q, now - 7 * 24 * 3_600_000L, limit = 800)) {
+        // Reach back far enough to find what already aired; only archive channels can replay it. Asked for separately: in one
+        // list from the oldest on, a common word ("news") used up the limit on last week and nothing on now was found.
+        for (p in db.programmesEnded(q, now - 7 * 24 * 3_600_000L, now) + db.programmesMatching(q, now)) {
             for (channel in idx.channelsFor(p.channelId).take(2)) {
                 val label = (if (channel.number > 0) "${channel.number}  " else "") + channel.name +
                     (groupNames()[channel.categoryId]?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: "")
@@ -289,7 +290,7 @@ class SearchActivity : ThemedActivity() {
         }
         // Catch-up first (newest first: the one that aired last is the one most people want), then what is on now, then later.
         return buildList {
-            if (replays.isNotEmpty()) add("Catch-up" to replays.asReversed())
+            if (replays.isNotEmpty()) add("Catch-up" to replays.toList())
             if (onNow.isNotEmpty()) add("On now" to onNow.toList())
             if (upcoming.isNotEmpty()) add("Future" to upcoming.toList())
         }

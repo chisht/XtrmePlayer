@@ -113,7 +113,7 @@ class CredentialStore(context: Context) {
         val removed = all().firstOrNull { it.id == id }
         val rest = all().filterNot { it.id == id }
         write(rest)
-        removed?.let { appContext.deleteDatabase(it.dbFile) }
+        removed?.let { PlayerDb.delete(appContext, it.dbFile) }
         if (ProviderState.activeId(appContext) == id) rest.firstOrNull()?.let { ProviderState.setActive(appContext, it.id) }
         return rest
     }
